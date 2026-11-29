@@ -4,11 +4,14 @@
 
 # Agent Alliance
 
-### Open-Source Self-Hosted Enterprise AI Agent & Team Space Platform
+### Self-hosted AI agents with human approval for ERP changes
 
-*A ChatGPT/Claude-grade personal AI workspace for non-technical enterprise employees — unified with Personal/Team Spaces, ACL-aware Hybrid RAG, ERP/CRM/E-commerce semantic connectors, L2 writeback approvals, DLP guardrails, and an internal LLM gateway.*
+*Let an agent prepare a business-system change, then show people the exact change before anyone approves it.*
 
-<br />
+
+**[Take the 60-second ERP approval challenge](https://slientwind.github.io/agent-alliance/challenge/?lang=en)** · **[Run locally](#quick-start)**
+
+*Three synthetic cases. No signup. No real ERP writes.*
 
 **English** · **[简体中文](README_CN.md)** · **[Interactive Live Demo](https://slientwind.github.io/agent-alliance/)** · **[llms.txt](llms.txt)**
 
