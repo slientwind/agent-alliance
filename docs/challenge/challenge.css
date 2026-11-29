@@ -4,7 +4,7 @@ body{margin:0;background:radial-gradient(ellipse at 100% 0,#e1eddf 0,transparent
 .wrap{width:min(100% - 36px,760px);margin:auto}
 .top{padding:22px 0;display:flex;align-items:center;justify-content:space-between;border-bottom:1px solid var(--line);font-weight:750}
 a{color:var(--green);text-underline-offset:4px}
-h1{font-size:clamp(30px,6vw,52px);line-height:1.09;letter-spacing:-.035em;margin:8px 0 12px;max-width:650px}
+h1{font-size:clamp(30px,6vw,52px);line-height:1.09;letter-spacing:-.035em;margin:8px 0 12px;max-width:760px;text-wrap:balance}
 h2{margin:4px 0 10px;font-size:clamp(22px,4vw,30px);line-height:1.25}
 p{margin:0 0 14px}
 .kicker{font-size:13px;font-weight:750;letter-spacing:.06em;color:var(--green)}
