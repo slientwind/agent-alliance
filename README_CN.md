@@ -4,11 +4,14 @@
 
 # Agent Alliance
 
-### 面向企业自部署的开源 Personal Agent 与团队空间协同平台
+### 可自部署的企业 AI Agent，改业务系统前先给人看
 
-*让不懂 AI 的一线业务员工像用 ChatGPT / Claude 一样顺手干活；以「个人空间 + 团队空间」深度融合企业知识库、ERP/CRM/电商活数据、多人协同、DLP 脱敏护栏与全局可观测治理。*
+*让 Agent 准备业务系统的变更，人看过具体会改什么，再决定要不要批准。*
 
-<br />
+
+**[试试 60 秒 ERP 审批挑战](https://slientwind.github.io/agent-alliance/challenge/?lang=zh)** · **[本地运行](#快速开始)**
+
+*三道题，全是模拟数据。无需登录，不会修改业务系统。*
 
 **[English](README.md)** · **简体中文** · **[在线免部署交互 Demo](https://slientwind.github.io/agent-alliance/)** · **[llms.txt](llms.txt)**
 

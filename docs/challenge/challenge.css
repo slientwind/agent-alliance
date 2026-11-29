@@ -1,0 +1,29 @@
+:root{color-scheme:light;--paper:#f7f5ec;--ink:#192a22;--green:#205a45;--line:#cbd6cc;--muted:#4d6056;--white:#fffef9}
+*{box-sizing:border-box}
+body{margin:0;background:radial-gradient(ellipse at 100% 0,#e1eddf 0,transparent 43%),var(--paper);color:var(--ink);font:16px/1.55 system-ui,-apple-system,BlinkMacSystemFont,"PingFang SC",sans-serif;min-height:100vh}
+.wrap{width:min(100% - 36px,760px);margin:auto}
+.top{padding:22px 0;display:flex;align-items:center;justify-content:space-between;border-bottom:1px solid var(--line);font-weight:750}
+a{color:var(--green);text-underline-offset:4px}
+h1{font-size:clamp(30px,6vw,52px);line-height:1.09;letter-spacing:-.035em;margin:8px 0 12px;max-width:760px;text-wrap:balance}
+h2{margin:4px 0 10px;font-size:clamp(22px,4vw,30px);line-height:1.25}
+p{margin:0 0 14px}
+.kicker{font-size:13px;font-weight:750;letter-spacing:.06em;color:var(--green)}
+#intro{padding:27px 0 16px}
+.sub{max-width:610px;color:var(--muted)}
+.panel{background:var(--white);border:1px solid var(--line);border-radius:18px;padding:clamp(17px,4vw,28px);box-shadow:0 12px 35px #20342b0c}
+dl{display:grid;grid-template-columns:minmax(95px,.55fr) 1fr;margin:16px 0;gap:0}
+dt,dd{margin:0;padding:.52rem 0;border-top:1px solid #dbe2dc;overflow-wrap:anywhere}
+dt{font-weight:730;padding-right:10px}
+.actions,.more,.lang{display:flex;flex-wrap:wrap;gap:9px}
+.actions{margin-top:15px}
+.more{padding:20px 0 36px;gap:16px;font-size:14px}
+button{cursor:pointer;background:#fffef9;color:var(--green);border:1px solid #749487;border-radius:9px;padding:9px 13px;font:inherit;font-weight:690;min-height:44px}
+button.primary,.lang button[aria-pressed=true]{background:var(--green);border-color:var(--green);color:white}
+.lang button{font-size:13px;padding:5px 9px;min-height:33px}
+button:hover{filter:brightness(.93)}
+:focus-visible{outline:3px solid #b14a0d;outline-offset:3px}
+.feedback{background:#eaf2eb;border-radius:10px;padding:13px;margin-top:16px}
+.feedback p:last-child{margin-bottom:0}
+.result{font-size:clamp(38px,8vw,62px);font-weight:780;line-height:1;color:var(--green);margin:10px 0}
+#share-note{color:var(--muted);margin-top:12px}
+#manual-link{display:block;width:100%;padding:.6rem;font:inherit;margin-top:8px}
