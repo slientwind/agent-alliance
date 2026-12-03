@@ -20,7 +20,7 @@ export function loginReturnPath(location: Pick<Location, "search" | "hash"> & Pa
   const route = location.pathname?.match(/^\/chat\/([^/]+)\/?$/)?.[1];
   const project = route ?? location.hash.slice(1);
   if (!projectID.test(project)) {
-    if (location.pathname && /^\/(?:inbox|knowledge|agents(?:\/connect)?|automations|admin(?:\/(?:monitor|models|integrations|releases|members|governance))?)$/.test(location.pathname)) return location.pathname;
+    if (location.pathname && /^\/(?:tasks|inbox|knowledge|agents(?:\/connect)?|automations|admin(?:\/(?:monitor|models|integrations|releases|members|governance))?)$/.test(location.pathname)) return location.pathname;
     return "/";
   }
   const task = reviewAnchor(params.get("task"));

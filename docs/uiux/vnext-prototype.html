@@ -881,14 +881,14 @@ function renderStartView() {
   </header>
   <div class="start-screen">
     <div class="start-inner">
-      <h1 class="start-greeting">林予，今天想先处理什么？</h1>
+      <h1 class="start-greeting">团队这次要交付什么？</h1>
       <p class="start-sub">当前位于<strong>${esc(sp.name)}</strong> · 自动关联权限内知识库、ERP/CRM/电商语义视图与官方交付母版</p>
 
       ${renderComposer('描述你想完成的工作，例如「结合售后 SOP 查一下抖店退货异常 SKU 与金蝶库存」…', false)}
 
       <div class="starter-row">
+        <button class="starter-chip" data-act="quote-collaboration">${ic('Users', 15)}体验多人和 Agent 协作核价</button>
         <button class="starter-chip" data-act="open-ecom-demo">${ic('Database', 15)}知识库 + 抖店/金蝶联查与写回</button>
-        <button class="starter-chip" data-act="open-thread" data-id="t-quote">${ic('Users', 15)}团队协同核对报价</button>
         <button class="starter-chip" data-act="go" data-to="knowledge">${ic('BookOpen', 15)}治理知识缺口与口径母版</button>
         <button class="starter-chip" data-act="open-eco-market">${ic('Sparkles', 15)}生态市场加载 Skill</button>
         <button class="starter-chip" data-act="go" data-to="studio">${ic('Wand', 15)}大白话建周报助手</button>
@@ -1343,6 +1343,9 @@ function renderChatView() {
     <section class="chat-pane">
       <div class="chat-stream" id="chatStream">
         <div class="chat-stream-inner">
+          ${isQuote && state.collabMode ? `<details class="detail-card" open><summary>报价任务的 Agent 分工（演示）</summary>
+            <ol><li>采购报价核对助手提取各家报价与有效期。</li><li>合同风险条款审查 Agent 标记交付与付款限制。</li>
+            <li>表格与财务核算专家汇总前两步，由团队成员在右侧核对差异并审签。</li></ol></details>` : ''}
           ${messagesHtml}
           ${extraHtml}
         </div>
@@ -2538,6 +2541,9 @@ function handleAction(act, el) {
     case 'go-admin': state.route = 'admin'; state.adminTab = 'monitor'; state.popover = null; state.cmdOpen = false; break;
     case 'go-admin-tab': state.route = 'admin'; state.adminTab = d.tab; state.cmdOpen = false; break;
     case 'admin-tab': state.adminTab = d.tab; break;
+    case 'quote-collaboration':
+      state.activeSpace = 'sp-proc'; state.collabMode = true; state.activeThreadId = 't-quote';
+      state.route = 'chat'; state.canvasOpen = true; state.canvasTab = 0; state.popover = null; break;
     case 'open-thread':
       state.activeThreadId = d.id; state.route = 'chat'; state.canvasOpen = true; state.canvasTab = 0; state.popover = null; state.cmdOpen = false; state.composerText = '';
       break;

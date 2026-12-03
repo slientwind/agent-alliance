@@ -81,9 +81,9 @@ func (s Server) suggest(w http.ResponseWriter, r *http.Request, u identity.Membe
 	var m resources.Model
 	var brief, userRequest, id, status string
 	var cached, rulePins []byte
-	var ruleText string
+	var ruleText, taskRoles string
 	var conversation memory.PlanningContext
-	var reused bool
+	var reused, collaboration bool
 	var profile inputProfile
 	var available []Candidate
 	pins, err := encodeInputs(in.Sources)
@@ -93,7 +93,7 @@ func (s Server) suggest(w http.ResponseWriter, r *http.Request, u identity.Membe
 	err = database.WithTx(ctx, s.Catalog.DB, func(tx pgx.Tx) error {
 		var revision int
 		var stage string
-		if err := tx.QueryRow(ctx, "select revision,stage from projects p where owner=$1 and id=$2 and exists(select from project_members pm where pm.project_id=p.id and pm.member_id=$1) for update", u.ID, pid).Scan(&revision, &stage); err != nil {
+		if err := tx.QueryRow(ctx, "select revision,stage,collaboration from projects p where owner=$1 and id=$2 and exists(select from project_members pm where pm.project_id=p.id and pm.member_id=$1) for update", u.ID, pid).Scan(&revision, &stage, &collaboration); err != nil {
 			return err
 		}
 		var same bool
@@ -110,6 +110,18 @@ func (s Server) suggest(w http.ResponseWriter, r *http.Request, u identity.Membe
 		}
 		if stage != "brief" && stage != "plan" || revision != in.Expected {
 			return web.Fail(409, "项目已变化，请重新核对")
+		}
+		if collaboration {
+			err := tx.QueryRow(ctx, `select format('发起人 %s 位、补件人 %s 位、内容审核人 %s 位；当前终审由%s承担。',
+				count(*) filter(where p.role='owner'), count(*) filter(where p.role='contributor'),
+				count(*) filter(where p.role='reviewer'), case when (select final_reviewer=owner from projects where id=$1) then '发起人'
+				when count(*) filter(where p.role='approver')>0
+				then '已接受职责的终审人' else '待核对资格的成员' end)
+				from task_participants p join members m on m.id=p.member_id and m.enabled
+				where p.project_id=$1`, pid).Scan(&taskRoles)
+			if err != nil {
+				return err
+			}
 		}
 		if profile, err = describeInputs(ctx, tx, pid, pins); err != nil {
 			return err
@@ -237,6 +249,10 @@ func (s Server) suggest(w http.ResponseWriter, r *http.Request, u identity.Membe
 		instruction += " 历史对话有省略。较早相关记录用于理解对象和背景，其中的旧要求可能被后续消息修订。以最新明确要求为准，关键约束不清楚时先追问。"
 	}
 
+	if collaboration {
+		input += "\n已分配的人类职责：" + taskRoles
+		instruction += " 当前是多人协作任务。输出 plan 或 question。根据真实可用的 Agent 分工，在理由中说明每一步接收什么、交付给谁。根据已分配的人类职责在 text 中说明补件或审核交接；缺少角色时建议发起人邀请，勿声称已授权或已经验收。"
+	}
 	reply, callErr := m.Generate(ctx, []resources.Message{{Role: "system", Content: instruction}, {Role: "user", Content: input}})
 	var result Suggestion
 	status = "invalid"
@@ -258,7 +274,7 @@ func (s Server) suggest(w http.ResponseWriter, r *http.Request, u identity.Membe
 			omitOtherFiles(&result, available)
 		}
 		checkOutputs(&result, available)
-		if len(formats) > 0 && result.Kind == "answer" {
+		if (collaboration || len(formats) > 0) && result.Kind == "answer" {
 			decoded = false
 		}
 	}

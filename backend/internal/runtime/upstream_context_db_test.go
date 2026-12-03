@@ -159,6 +159,38 @@ func TestUpstreamContextPostgres(t *testing.T) {
 		}
 	}
 
+	t.Run("kickoff hands independent results to the selected synthesis agent", func(t *testing.T) {
+		lookupTestSQL(t, ctx, db, "insert into enterprise(name,default_team) values('采购团队',$1) on conflict do nothing", team)
+		var space string
+		if err := db.QueryRow(ctx, "select id from spaces where team_id=$1 and kind='team'", team).Scan(&space); err != nil {
+			t.Fatal(err)
+		}
+		pid := readID(post("/api/projects", map[string]any{
+			"team": team, "space": space, "goal": "比较甲乙双方的报价期限", "agents": []string{agents[0], agents[1], agents[3]}, "agentRevisions": []int{1, 1, 1},
+			"collaboration": map[string]any{"dependencies": [][]int{{}, {}, {1, 2}}},
+		}, 201))
+		path := "/api/projects/" + pid
+		run := readID(post(path+"/runs", map[string]int{"expected": 2, "authorizeCalls": 3}, 202))
+		for ordinal := 1; ordinal <= 3; ordinal++ {
+			result, err := worker.ExecuteStep(ctx, Step{Run: run, Ordinal: ordinal})
+			if err != nil || result.Wait || result.Stop {
+				t.Fatalf("step %d: %+v %v", ordinal, result, err)
+			}
+		}
+		messages := receive()
+		if len(messages) < 3 || !strings.Contains(messages[2].Content, "甲方报价") || !strings.Contains(messages[2].Content, "乙方报价") {
+			t.Fatal("the synthesis agent did not receive both upstream results")
+		}
+		var task struct {
+			Collaboration bool
+			Artifacts     []struct{ Body string }
+			Run           struct{ PlanVersion int }
+		}
+		if err := json.Unmarshal(request("GET", path, nil, 200), &task); err != nil || !task.Collaboration || task.Run.PlanVersion != 1 || len(task.Artifacts) != 3 {
+			t.Fatalf("unexpected collaboration task: %+v %v", task, err)
+		}
+	})
+
 	for _, mode := range []string{"摘录用例", "历史用例", "超限用例", "撤回用例"} {
 		t.Log(mode)
 		project := uuid.NewString()

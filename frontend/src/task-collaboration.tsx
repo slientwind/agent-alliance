@@ -2,7 +2,7 @@ import { UserRoundPlus, Users, X } from "lucide-react";
 import { useLayoutEffect, useRef, useState } from "react";
 import { api, type Member, type Project } from "./client";
 
-const roleLabels = {
+export const roleLabels = {
   owner: "发起人",
   contributor: "资料补件人",
   reviewer: "内容审核人",
@@ -26,7 +26,7 @@ export function TaskCollaboration({ project, user, refresh }: {
     <>
       <button type="button" className="task-collaboration-button" aria-haspopup="dialog" onClick={() => setOpen(true)}>
         {owner ? <UserRoundPlus aria-hidden="true" /> : <Users aria-hidden="true" />}
-        {owner ? "拉同事协作" : "协作成员"}
+        {owner && project.spaceKind !== "personal" ? "拉同事协作" : "协作成员"}
       </button>
       {open && <CollaborationDialog project={project} owner={owner} refresh={refresh} close={() => setOpen(false)} />}
     </>
@@ -45,7 +45,7 @@ function CollaborationDialog({ project, owner, refresh, close }: {
   const [notice, setNotice] = useState("");
   const [removing, setRemoving] = useState("");
   const endpoint = "projects/" + encodeURIComponent(project.id) + "/participants";
-  const canInvite = owner && !["delivered", "adopted", "cancelled", "failed"].includes(project.stage);
+  const canInvite = owner && project.spaceKind !== "personal" && !["delivered", "adopted", "cancelled", "failed"].includes(project.stage);
   useLayoutEffect(() => {
     const modal = dialog.current;
     modal?.showModal();

@@ -1,6 +1,6 @@
 # Agent Alliance
 
-> Agent Alliance is an open-source (Apache-2.0), self-hosted enterprise Personal Agent and Team Space collaboration platform designed for non-technical business employees. Built with Go 1.26, Temporal, PostgreSQL + pgvector, Docker Compose, and React 19.
+> Agent Alliance is an open-source (Apache-2.0), self-hosted collaborative workspace where people and multiple AI agents plan, execute and review shared tasks. Built with Go 1.26, Temporal, PostgreSQL + pgvector, Docker Compose, and React 19.
 
 ## Summary
 

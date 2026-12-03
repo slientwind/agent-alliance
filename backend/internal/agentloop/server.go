@@ -130,15 +130,19 @@ func (s Server) StartTx(ctx context.Context, tx pgx.Tx, project, actor, key stri
 	}
 	hash := web.Hash("general/" + project + "/" + string(body))
 	var run string
+	var collaboration bool
 	var team, owner, reviewer, stage string
 	var plan, revision int
-	if err := tx.QueryRow(ctx, `select p.team_id,p.owner,p.final_reviewer,p.stage,p.plan_version,p.revision from projects p
+	if err := tx.QueryRow(ctx, `select p.team_id,p.owner,p.final_reviewer,p.stage,p.plan_version,p.revision,p.collaboration from projects p
 	 join project_members pm on pm.project_id=p.id and pm.member_id=$2 join team_members tm on (tm.team_id,tm.member_id)=(p.team_id,$2)
-	 where p.id=$1 for update of p`, project, actor).Scan(&team, &owner, &reviewer, &stage, &plan, &revision); err != nil {
+	 where p.id=$1 for update of p`, project, actor).Scan(&team, &owner, &reviewer, &stage, &plan, &revision, &collaboration); err != nil {
 		return "", err
 	}
 	if owner != actor {
 		return "", web.Fail(403, "请由任务发起人启动执行")
+	}
+	if collaboration {
+		return "", web.Fail(409, "请从协作方案启动 Agent 执行")
 	}
 	var matches bool
 	err = tx.QueryRow(ctx, `select r.id,r.request_hash=$3 and g.run_id is not null from runs r

@@ -515,3 +515,36 @@
   .administrator-page { grid-template-columns: minmax(0, 1fr); }
   .admin-navigation { flex-direction: row; flex-wrap: wrap; }
 }
+
+.kickoff-heading { width: min(100%, 760px); margin-bottom: 1rem; }
+.kickoff-actions, .board-heading, .collaboration-board h3 { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem; }
+.kickoff-actions button { display: inline-flex; align-items: center; gap: .35rem; }
+.kickoff-actions button[aria-pressed="true"] { background: var(--ink); color: var(--surface); }
+.kickoff-team { min-width: 0; margin: .25rem 0; border: 0; border-top: 1px solid var(--line); padding: .6rem .25rem; }
+.kickoff-team legend { padding-right: .5rem; font-weight: 600; }
+.kickoff-team small, .kickoff-team label { margin-top: .6rem; }
+.kickoff-member { display: grid; grid-template-columns: minmax(5rem, 1fr) auto auto; gap: .4rem; margin-top: .6rem; }
+.kickoff-member input, .kickoff-member select, .kickoff-team label select { min-width: 0; max-width: 100%; }
+.workspace-area .start:has(.kickoff-team) { overflow-y: auto; justify-content: safe center; }
+.workspace-area .composer .send[aria-label="发起协作任务"] { width: auto; padding-inline: 1rem; white-space: nowrap; }
+.collaboration-board { border: 1px solid var(--line); border-radius: 14px; padding: 1rem; margin-bottom: 1rem; }
+.board-heading { justify-content: space-between; }
+.collaboration-board h2, .collaboration-board h3 { margin: 0; font-size: 1rem; }
+.board-heading span, .collaboration-board li span, .collaboration-board p { color: var(--secondary); font-size: .86rem; }
+.board-columns { display: grid; grid-template-columns: repeat(auto-fit,minmax(min(100%,14rem),1fr)); gap: 1rem; margin-top: .8rem; }
+.board-columns section { border-top: 1px solid var(--line); padding-top: .75rem; }
+.board-columns ul, .board-columns ol { margin: .6rem 0; padding-inline-start: 1.4rem; }
+.board-columns li { padding-bottom: .35rem; overflow-wrap: anywhere; }
+.rail-space { grid-template-columns: minmax(0,1fr); }
+.board-results { border-top: 1px solid var(--line); padding-top: .75rem; }
+.board-results button { margin: .4rem .4rem 0 0; }
+.task-directory > label { max-width: 18rem; }
+.task-directory ul { padding: 0; list-style: none; }
+.task-directory li { border-bottom: 1px solid var(--line); }
+.task-directory li button {
+  display: grid; grid-template-columns: minmax(0,1fr) auto; gap: .4rem .8rem;
+  width: 100%; border: 0; text-align: start; background: transparent; padding: .9rem .35rem;
+}
+.task-directory li button:hover { background: var(--bg-rail); }
+.task-directory small { grid-column: 1 / -1; }
+.task-directory strong { overflow-wrap: anywhere; }

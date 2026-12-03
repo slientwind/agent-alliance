@@ -26,7 +26,7 @@ try {
         { id: "commons", kind: "commons", name: "全企公共底座", role: "member" },
       ],
       "/api/projects": [personal, team],
-      "/api/projects/stock": { ...team, canReview: true, canManage: true, artifacts: [], messages: [], sources: [], nodes: [], participants: [] },
+      "/api/projects/stock": { ...team, canReview: true, canManage: true, artifacts: [], messages: [], sources: [], nodes: [], participants: [], distributionCases: [], handoffs: [], deliveries: [], sharedAgents: [], budget: {}, costSummary: {}, plan: null, run: null, suggestion: null },
     };
     return route.fulfill({ json: fixture[path] ?? [] });
   });
@@ -48,9 +48,17 @@ try {
   assert.equal(await prompt.inputValue(), "个人工作草稿");
   await picker.selectOption("team-space");
   assert.equal(await prompt.inputValue(), "按团队知识核对库存");
-  await page.getByRole("button", { name: "发送消息" }).click();
+  await page.getByRole("button", { name: "即时对话" }).click();
+  assert.equal(await page.getByRole("button", {name:"添加同事"}).count(), 0);
+  await page.getByRole("group", { name: "工作方式" }).getByRole("button", { name: "协作任务", exact: true }).click();
+  await page.getByRole("button", { name: "添加同事" }).click();
+  await prompt.press("Enter");
+  assert.equal(submitted, undefined);
+  await page.getByLabel("成员 1 邮箱").fill("review@example.invalid");
+  await page.getByLabel("成员 1 分工").selectOption("reviewer");
+  await page.locator(".composer").getByRole("button", { name: "发起协作任务", exact: true }).click();
   await page.waitForURL("**/chat/stock");
-  assert.deepEqual(submitted, { goal: "按团队知识核对库存", team: "stock-team", space: "team-space" });
+  assert.deepEqual(submitted, { goal: "按团队知识核对库存", team: "stock-team", space: "team-space", collaboration: { members: [{ email: "review@example.invalid", role: "reviewer" }] } });
   assert.deepEqual(errors, []);
 } finally {
   await browser.close();

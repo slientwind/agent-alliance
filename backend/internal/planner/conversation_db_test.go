@@ -53,6 +53,7 @@ func TestPlanningConversationPostgres(t *testing.T) {
 	var action atomic.Value
 	action.Store("unexpected")
 	source := uuid.NewString()
+	plannedAgent := uuid.NewString()
 	provider := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		var request struct{ Messages []resources.Message }
 		err := json.NewDecoder(r.Body).Decode(&request)
@@ -72,6 +73,13 @@ func TestPlanningConversationPostgres(t *testing.T) {
 			kind = "answer"
 		}
 		answer := fmt.Sprintf(`{"kind":%q,"text":"规划答复-%s","agents":[],"missing":[]}`, kind, operation)
+		if operation == "delegate" {
+			if !strings.Contains(request.Messages[0].Content, "多人协作任务") || !strings.Contains(prompt, "发起人 1 位") || !strings.Contains(prompt, "当前终审由发起人承担") {
+				http.Error(w, "missing collaboration instruction", 400)
+				return
+			}
+			answer = fmt.Sprintf(`{"kind":"plan","text":"核对报价后交由财务审核","agents":[%q],"reasons":["整理报价并交给财务核对"],"missing":[]}`, plannedAgent)
+		}
 		_ = json.NewEncoder(w).Encode(map[string]any{"choices": []any{map[string]any{
 			"finish_reason": "stop", "message": map[string]string{"content": answer},
 		}}})
@@ -234,4 +242,35 @@ func TestPlanningConversationPostgres(t *testing.T) {
 	if w.Code != 200 || strings.Contains(w.Body.String(), "规划答复-unselected") || strings.Contains(w.Body.String(), oldRecord) {
 		t.Fatal("changed excerpt or its derived answer remained visible")
 	}
+	t.Run("a shared task accepts a versioned proposal and rejects direct answers", func(t *testing.T) {
+		exec("update projects set collaboration=true where id=$1", project)
+		var rev int
+		if err := db.QueryRow(ctx, "select revision from projects where id=$1", project).Scan(&rev); err != nil {
+			t.Fatal(err)
+		}
+		action.Store("unselected")
+		_, state := suggest("collaboration-no-direct-answer", rev, nil)
+		if state != "invalid" {
+			t.Fatalf("accepted a direct answer for a collaborative plan: %s", state)
+		}
+		_ = readPrompt()
+		exec("insert into agents(id,owner,team_id) values($1,$2,$3)", plannedAgent, actor, team)
+		exec("insert into agent_revisions(agent_id,revision,name,instructions,created_by,resource_id,resource_revision) values($1,1,'报价核对','整理报价',$2,$3,1)", plannedAgent, actor, model)
+		exec("insert into validations(agent_id,revision,actor,status) values($1,1,$2,'passed')", plannedAgent, actor)
+		exec("update agents set published_revision=1 where id=$1", plannedAgent)
+		action.Store("delegate")
+		if err := db.QueryRow(ctx, "select revision from projects where id=$1", project).Scan(&rev); err != nil {
+			t.Fatal(err)
+		}
+		plan, state := suggest("collaboration-proposal", rev, nil)
+		if state != "ready" {
+			t.Fatalf("expected a collaboration proposal, got %s", state)
+		}
+		var selected Suggestion
+		if err := db.QueryRow(ctx, "select result from planning_requests where id=$1", plan).Scan(&selected); err != nil || selected.Kind != "plan" || len(selected.Agents) != 1 || selected.Agents[0] != plannedAgent || len(selected.Revisions) != 1 || selected.Revisions[0] != 1 {
+			t.Fatalf("invalid selection: %+v, err=%v", selected, err)
+		}
+
+	})
+
 }

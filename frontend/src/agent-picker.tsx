@@ -43,6 +43,7 @@ export function AgentPicker({
   teams,
   team,
   selection,
+  groupFirst = false,
   goal,
   files,
   memberEmail,
@@ -59,6 +60,7 @@ export function AgentPicker({
   teams: AgentTeam[];
   team: string;
   selection: Agent[];
+  groupFirst?: boolean;
   goal: string;
   memberEmail: string;
   files: File[];
@@ -71,7 +73,7 @@ export function AgentPicker({
   admin: boolean;
 }) {
   const [mode, setMode] = useState<"find" | "create">("find");
-  const [combining, setCombining] = useState(selection.length > 1);
+  const [combining, setCombining] = useState(groupFirst || selection.length > 1);
   const [steps, setSteps] = useState(selection);
   const [combinationBrief, setCombinationBrief] = useState("");
   const [destination, setDestination] = useState(team);
@@ -245,7 +247,7 @@ export function AgentPicker({
           {combining && (
             <section className="agent-sequence" aria-label="协作顺序">
               <h3>协作顺序</h3>
-              <p>后一步引用前一步的文本结果。图片和文档原件可在审核时打开。</p>
+              <p>{groupFirst ? "选好成员后，可在任务中指定接力、独立分工或汇总。" : "后一步引用前一步的文本结果。图片和文档原件可在审核时打开。"}</p>
               {steps.length > 0 && (
                 <>
                   <ol>

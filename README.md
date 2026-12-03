@@ -4,9 +4,9 @@
 
 # Agent Alliance
 
-### Open-Source Self-Hosted Enterprise AI Agent & Team Space Platform
+### An open-source workspace for people and AI agents to deliver work together
 
-*A ChatGPT/Claude-grade personal AI workspace for non-technical enterprise employees — unified with Personal/Team Spaces, ACL-aware Hybrid RAG, ERP/CRM/E-commerce semantic connectors, L2 writeback approvals, DLP guardrails, and an internal LLM gateway.*
+*Define a shared goal, invite teammates to contribute or review, and have AI propose a plan. Run versioned agents in sequence, independently, or with a final synthesis step. Review the resulting artifacts together in a self-hosted team space.*
 
 <br />
 
@@ -26,9 +26,9 @@
 
 <br />
 
-<img src="docs/uiux/previews/vnext/12-biz-writeback-dlp.png" alt="Agent Alliance Team Space workspace showing knowledge citation, ERP/E-commerce OBO query provenance, corporate PPT template rendering, and L2 system writeback confirmation card" width="960" />
+<img src="docs/uiux/previews/collaboration-board.png" alt="Roles and dependencies for a procurement team and three agents" width="960" />
 
-<sub><b>v0.2.1 Desktop Workspace</b> · Event-triggered team space task combining page-level RAG citation, OBO row-level ERP & e-commerce query provenance, native corporate PPTX template rendering, and human-approved L2 ERP writeback with idempotent receipt</sub>
+<sub>Current development version · Two teammates review supplier quotes. A synthesis agent receives the results of two independent steps.</sub>
 
 </div>
 
@@ -38,11 +38,9 @@
 
 ## Why Agent Alliance?
 
-Most open-source AI agent tools fall into two extremes: **developer-centric DAG workflow canvases** (too complex for everyday business staff) or **generic multi-model chat wrappers** (lacking enterprise knowledge governance, live ERP/CRM grounding, and privacy boundaries).
+A procurement lead asks for a supplier comparison. One agent extracts the quotes, another checks delivery terms, and a third combines their findings. A teammate supplies the missing terms and finance reviews the resulting document. The task keeps the inputs, the people responsible, the exact agent versions and the artifacts together.
 
-**Agent Alliance** is a **single-tenant, self-hosted enterprise AI platform** built in **Go, Temporal, PostgreSQL + pgvector, Python, and React 19**. Every piece of corporate knowledge, database credential, LLM API key, and audit ledger stays strictly inside your own Docker infrastructure.
-
-> **Private Personal Space (L0 Zero-Friction) ⇄ Shared Team Spaces (Knowledge · Glossary · Templates) ⇄ Governed ERP/CRM/E-commerce Reads (OBO RLS) & L2 Writeback Approvals ⇄ Webhook Event Triggers & Reversible DLP Guardrails**
+Team spaces supply shared knowledge, approved business data and templates. PostgreSQL stores task membership, plan revisions and review decisions. Temporal schedules agent work from the agreed dependencies. [Product and architecture](docs/README.md)
 
 ---
 
@@ -214,6 +212,8 @@ Single-enterprise self-hosted deployment powered by **Go 1.26, Temporal, Postgre
 ---
 
 ## Quick Start
+
+To try the collaborative task workflow in this checkout, start at `make configure` below. The clone command targets the published v0.2.1 release.
 
 Requires **Docker**, **Docker Compose**, **Make**, and **OpenSSL** (no Kubernetes required):
 

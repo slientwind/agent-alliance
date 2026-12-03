@@ -67,6 +67,7 @@ import { Composer } from "./composer";
 import { ExternalAgentChooser, type ExternalAgent, type ExternalChoice } from "./external-agents";
 import type { PublishedAssistant } from "./studio-client";
 import { ConversationModels, conversationTier, isConversationTier, usesGeneralConversation, type ConversationTier } from "./conversation-models";
+import { KickoffTeam, agentDependencies, type Invite, type Arrangement } from "./collaboration-task";
 import { TaskCollaboration } from "./task-collaboration";
 import { WorkspaceSidebar } from "./workspace-sidebar";
 import type { SpaceOption } from "./eval-preflight";
@@ -76,6 +77,7 @@ import { PresenceStack, type OnlineMember } from "./presence-stack";
 import { chatPath, pageFromPath, projectFromPath, studioDraftFromPath, workspacePage } from "./workspace-routes";
 import "./style.css";
 import "./workspace.css";
+const TaskDirectory = lazy(() => import("./task-directory").then(({ TaskDirectory }) => ({ default: TaskDirectory })));
 const Work = lazy(() => import("./work").then(({ Work }) => ({ default: Work })));
 const ConversationActivity = lazy(() => import("./conversation-activity").then(({ ConversationActivity }) => ({ default: ConversationActivity })));
 const MessageIntake = lazy(() => import("./message-intake").then(({ MessageIntake }) => ({ default: MessageIntake })));
@@ -268,6 +270,15 @@ function App() {
   } = useDraftTeam(teams);
   const [pickedAgents, pickAgents] = useState<Agent[]>([]);
   const [agentDestination, setAgentDestination] = useState("");
+  const inviteDrafts = useProjectDrafts<Invite[]>();
+  const invites = inviteDrafts.items[draftKey] ?? [];
+  const setInvites = (next: Invite[]) => inviteDrafts.change(draftKey, next.length ? next : undefined);
+  const [arrangement, setArrangement] = useState<Arrangement>("chain");
+  const effectiveArrangement = arrangement === "merge" && pickedAgents.length < 3 ? "chain" : arrangement;
+  const [quickChat, setQuickChat] = useState(false);
+  const teamLaunch = !p && scope?.kind === "team" && !quickChat && !studioAssistant && !(externalPicker?.project === "" && externalPicker.choice);
+  const collaboration = p ? !!p.collaboration : teamLaunch;
+  const kickoffRequest = useRef<{ signature: string; key: string } | null>(null);
   const hasPicks = pickedAgents.length > 0;
   const studioTeam = studioAssistant && studioAssistant.scope !== "enterprise" ? studioAssistant.team : "";
   const draftTeam = scope?.kind === "team" && scope.teamId ? scope.teamId : hasPicks ? agentDestination : studioTeam || conversationTeam;
@@ -432,6 +443,9 @@ function App() {
       setBudgetQuery("");
       setGrantQuery("");
       pickAgents([]);
+      inviteDrafts.clear({});
+      kickoffRequest.current = null;
+      setQuickChat(false);
       setChosenTeam("");
       setAvailableTiers([]);
       setRequestedTier(undefined);
@@ -626,6 +640,8 @@ function App() {
   function switchSpace(id: string) {
     if (busy || id === space || !selectableSpaces.some(item => item.id === id)) return;
     setSpace(id);
+    setQuickChat(false);
+    setArrangement("chain");
     pickAgents([]);
     setStudioPicker(undefined);
     setExternalPicker(undefined);
@@ -914,6 +930,7 @@ function App() {
       brief: plan.brief,
       agents: plan.steps.map((s) => s.agent),
       agentRevisions: plan.steps.map((s) => s.revision),
+      dependencies: plan.steps.map(step => step.inputs.map(key => plan.steps.findIndex(parent => parent.key === key) + 1)),
       sources: receipts.map(({ id, version }) => ({ id, version })),
     });
     updatePlanDraft(project, undefined, pinned);
@@ -922,8 +939,8 @@ function App() {
   }
   const studioImages = studioAssistant?.capabilities.includes("images");
   const studioDocs = studioAssistant?.capabilities.some(item => item === "knowledge" || item === "office");
-  const canUseGeneral = !!user && usesGeneralConversation(p, user.id, hasPicks, hasPicture && !studioImages);
-  const canUseExternal = !!user && !studioAssistant && usesGeneralConversation(p, user.id, hasPicks, false);
+  const canUseGeneral = !collaboration && !!user && usesGeneralConversation(p, user.id, hasPicks, hasPicture && !studioImages);
+  const canUseExternal = !collaboration && !!user && !studioAssistant && usesGeneralConversation(p, user.id, hasPicks, false);
   const invalidStudio = !!studioAssistant && (!canUseGeneral || !!p && !!studioTeam && p.team !== studioTeam ||
     files.some(({ file }) => isPictureName(file.name) ? !studioImages : !studioDocs));
   const generalTier = canUseGeneral ? conversationTier(availableTiers, requestedTier) : undefined;
@@ -1003,12 +1020,26 @@ function App() {
           agents: pickedAgents.map((a) => a.id),
           agentRevisions: pickedAgents.map((a) => a.published),
         };
-        const res = await api<{ id: string }>("projects", "POST", {
+        const dependencies = agentDependencies(pickedAgents.length, teamLaunch ? effectiveArrangement : "chain");
+        const body = {
           goal: draft,
           team: draftTeam,
           ...(scope ? { space: scope.id } : {}),
           ...(hasPicks && !hasFiles ? pins : {}),
-        });
+          ...(teamLaunch ? { collaboration: {
+            members: invites.map(({ email, role }) => ({ email: email.trim(), role })),
+            ...(hasPicks && !hasFiles ? { dependencies } : {}),
+          } } : {}),
+        };
+        const signature = JSON.stringify(body);
+        if (teamLaunch && kickoffRequest.current?.signature !== signature) {
+          kickoffRequest.current = { signature, key: crypto.randomUUID() };
+        }
+        const res = await api<{ id: string }>("projects", "POST", body,
+          teamLaunch && kickoffRequest.current ? { "Idempotency-Key": kickoffRequest.current.key } : {});
+        kickoffRequest.current = null;
+        setInvites([]);
+        setArrangement("chain");
         // Keep the member's explicit destination for successive briefs in this
         // tab when there is no enterprise default. Agent selection is task-specific.
         if (!hasPicks && ((teams?.length ?? 0) <= 1 || teams?.some(t => t.default))) {
@@ -1035,7 +1066,7 @@ function App() {
                   editsImage: a.publishedImageEdit,
                   name: a.publishedName || a.name,
                   revision: a.published,
-                  inputs: i ? [String(i)] : [],
+                  inputs: dependencies[i].map(String),
                 })),
                 documents: {},
                 rules: {},
@@ -1127,6 +1158,9 @@ function App() {
   const title = workspacePage(panel)?.title ?? ({ agents: "Agent", outline: "分页提纲", courseWriter: "选择编稿 Agent", onboarding: "首次设置", promote: "移交至团队空间", intake: "消息与事项" }[panel] || panel);
   const pageContent = (
     <>
+      {panel === "tasks" && <Suspense fallback={<p role="status">正在读取协作任务…</p>}>
+        <TaskDirectory open={id => void select(id)} />
+      </Suspense>}
       {panel === "knowledge" && <Suspense fallback={<p role="status">正在加载知识与数据…</p>}>
         <KnowledgeWorkbench space={scope} commons={spaces.find(item => item.kind === "commons")} />
       </Suspense>}
@@ -1199,6 +1233,7 @@ function App() {
           openTemplates={() => setPanel("templates")}
           openWorkflowTemplates={() => openWorkflowTemplates()}
           configure={() => setPanel("setup")}
+          groupFirst={teamLaunch}
           selection={pickedAgents}
           goal={draft}
           memberEmail={user.email}
@@ -1429,7 +1464,13 @@ function App() {
     setPanel(page);
   };
   const openProject = (id: string) => void select(id);
-  const newConversation = () => openProject("");
+  const newConversation = () => {
+    setQuickChat(false);
+    setExternalPicker(undefined);
+    setStudioPicker(undefined);
+    setSearchDraft(undefined);
+    openProject("");
+  };
   const toggleCollapse = () => setCollapsed(value => !value);
   return (
     <div className="workspace-shell" data-collapsed={collapsed}>
@@ -1543,16 +1584,27 @@ function App() {
                 )}
               </section>
             ) : (
-              <h1>新对话</h1>
+              <div className="kickoff-heading">
+                <h1>{teamLaunch ? "发起协作任务" : "新对话"}</h1>
+                {scope?.kind === "team" && !studioAssistant && !externalChoice ? <div className="kickoff-actions" role="group" aria-label="工作方式">
+                  <button type="button" disabled={busy} aria-pressed={!!teamLaunch} onClick={() => { setQuickChat(false); setSearchDraft(undefined); setExternalPicker(undefined); }}>协作任务</button>
+                  <button type="button" disabled={busy} aria-pressed={!teamLaunch} onClick={() => { setQuickChat(true); pickAgents([]); }}>即时对话</button>
+                </div> : scope?.kind === "personal" && selectableSpaces.some(item => item.kind === "team") &&
+                  <select aria-label="前往团队空间发起协作" disabled={busy} value="" onChange={event => switchSpace(event.target.value)}>
+                    <option value="" disabled>前往团队空间发起协作</option>
+                    {selectableSpaces.filter(item => item.kind === "team").map(item => <option key={item.id} value={item.id}>{item.name}</option>)}
+                  </select>}
+              </div>
             )}
             <Composer
               hidden={!!current.current && !p} busy={busy} start={!p}
+              collaboration={collaboration}
               scopeHint={scope ? `${scope.kind === "personal" ? "个人空间" : scope.name} · 使用当前空间知识与全企公共底座` : undefined}
               draft={draft} setDraft={value => {
                 setDraft(value);
                 if (value === "@" && canUseExternal && externalAgents.length) setExternalPicker({ project: p?.id || "" });
               }} files={files}
-              chooseAgent={!p && !current.current ? openAgents : undefined}
+              chooseAgent={scope?.kind !== "team" && !p && !current.current ? openAgents : undefined}
               tools={(
                 <>
                   {generalTier && !directExternal && !studioAssistant && <ConversationModels available={availableTiers} tier={generalTier}
@@ -1576,6 +1628,8 @@ function App() {
               ])}
               removeFile={key => keepFiles(current.current, files.filter(item => item.key !== key))}
             >
+              {teamLaunch && <KickoffTeam invites={invites} change={setInvites} assemble={openAgents} count={pickedAgents.length}
+                arrangement={effectiveArrangement} setArrangement={setArrangement} busy={busy} />}
               {studioAssistant && (
                 <div className="selected-studio">
                   <span>使用助手 {studioAssistant.name}</span>
@@ -1621,7 +1675,7 @@ function App() {
                         </select>
                       </label>
                     )}
-                  {recommendations.length > 0 && (
+                  {!(scope?.kind === "team" && quickChat) && recommendations.length > 0 && (
                     <div className="agent-recommendations" role="group" aria-label="适合这项任务的 Agent">
                       <small>推荐 Agent</small>
                       {recommendations.map(({ agent, terms }) => (
@@ -1643,7 +1697,7 @@ function App() {
                       <strong>
                         {pickedAgents.length === 1
                           ? pickedAgents[0].publishedName || pickedAgents[0].name
-                          : pickedAgents.length + " 个 Agent 依次协作"}
+                          : pickedAgents.length + " 个 Agent"}
                       </strong>
                       {pickedAgents.length === 1 &&
                         " · v" + pickedAgents[0].published}
@@ -1654,7 +1708,7 @@ function App() {
                             ? pickedAgents[0].teamName + "承担费用"
                             : pickedAgents
                                 .map((a) => a.publishedName || a.name)
-                                .join(" → ")}
+                                .join(teamLaunch && effectiveArrangement !== "chain" ? "、" : " → ")}
                       </small>
                       {pickedAgents.some(agent => agent.publishedVision) && (
                         <small>读取固定版本的 PNG 或 JPEG，输出文字供审核。</small>
@@ -1675,7 +1729,7 @@ function App() {
                         <button type="button" disabled={busy || !selectedTeamsAvailable}
                           onClick={() => setPanel("courseWriter")}>让 Agent 编稿</button>
                       )}
-                      {pickedAgents.length > 1 && (
+                      {pickedAgents.length > 1 && !teamLaunch && (
                         <button type="button" disabled={busy} onClick={openAgents}>
                           调整组合
                         </button>

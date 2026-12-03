@@ -1,4 +1,5 @@
 export const workspacePages = {
+  tasks: { path: "/tasks", title: "协作任务" },
   history: { path: "/inbox", title: "待办与审核" },
   library: { path: "/agents", title: "Agent 广场" },
   externalConnect: { path: "/agents/connect", title: "接入外部 Agent" },

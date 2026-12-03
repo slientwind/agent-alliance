@@ -84,6 +84,7 @@ func (s Server) Routes(m *http.ServeMux, g identity.Server) {
 		m.Handle("GET /api/projects/{id}/live-events", s.liveEvents(g))
 	}
 	actions := map[string]identity.Action{
+		"GET /api/collaboration-tasks": s.collaborationTasks,
 		"GET /api/projects/{id}/artifacts/{artifact}/feedback/{feedback}/source-quote": s.feedbackQuote,
 		"GET /api/projects/{id}/artifacts/{artifact}/source-comparison/{source}":       s.sourceComparison,
 		"GET /api/projects/{id}/artifacts/{artifact}/upstream-evidence":                s.upstreamReviewEvidence,
@@ -175,12 +176,7 @@ func Touch(ctx context.Context, tx pgx.Tx, id, stage string) error {
 	return err
 }
 func (s Server) create(w http.ResponseWriter, r *http.Request, u identity.Member) error {
-	var in struct {
-		Goal, Team, Space, Agent string
-		AgentRevision            int
-		Agents                   []string
-		AgentRevisions           []int
-	}
+	var in projectRequest
 	if err := web.Read(r, &in); err != nil {
 		return err
 	}
@@ -205,10 +201,21 @@ func (s Server) create(w http.ResponseWriter, r *http.Request, u identity.Member
 			}
 		}
 	}
+	if in.Collaboration != nil && (in.Space == "" || len(in.Collaboration.Dependencies) > 0 && len(in.Agents) == 0) {
+		return web.Fail(422, "请指定协作空间，并为已选 Agent 设置分工")
+	}
+	key := r.Header.Get("Idempotency-Key")
 	var id string
 	ctx := r.Context()
 	err := database.WithTx(ctx, s.DB, func(tx pgx.Tx) error {
 		var err error
+		var hash string
+		if in.Collaboration != nil && key != "" {
+			id, hash, err = previousStart(ctx, tx, u.ID, key, in)
+			if err != nil || id != "" {
+				return err
+			}
+		}
 		space := in.Space
 		if space != "" {
 			if _, err := uuid.Parse(space); err != nil {
@@ -222,10 +229,25 @@ func (s Server) create(w http.ResponseWriter, r *http.Request, u identity.Member
 			}
 		}
 		id, err = createProjectDraft(ctx, tx, u.ID, in.Team, space, goal)
-		if err != nil || in.Agents == nil {
+		if err != nil {
 			return err
 		}
-		return SavePlan(ctx, tx, id, u.ID, PlanInput{Brief: goal, Expected: 1, Agents: in.Agents, AgentRevisions: in.AgentRevisions})
+		plan := PlanInput{Brief: goal, Expected: 1, Agents: in.Agents, AgentRevisions: in.AgentRevisions}
+		if in.Collaboration != nil {
+			if err = in.Collaboration.initialize(ctx, tx, id, u.ID); err != nil {
+				return err
+			}
+			plan.Dependencies = in.Collaboration.Dependencies
+			if key != "" {
+				if _, err = tx.Exec(ctx, "insert into collaboration_starts(actor,request_key,request_hash,project_id) values($1,$2,$3,$4)", u.ID, key, hash, id); err != nil {
+					return err
+				}
+			}
+		}
+		if in.Agents != nil {
+			return SavePlan(ctx, tx, id, u.ID, plan)
+		}
+		return nil
 	})
 	if err != nil {
 		return err
@@ -323,7 +345,7 @@ func (s Server) detail(w http.ResponseWriter, r *http.Request, u identity.Member
  feedback_notes_readable(f,$1) end as notes_readable
  from feedback f join artifact_access rights on rights.id=f.artifact_id
  ) select jsonb_build_object('id',p.id,'title',p.title,'stage',p.stage,'revision',p.revision,'planVersion',p.plan_version,'owner',p.owner,'reviewer',p.final_reviewer,'canReview',m.can_review,'canViewCosts',(m.can_view_costs or p.owner=$1),
- 'team',p.team_id,'spaceId',p.space_id,'spaceKind',(select kind from spaces where id=p.space_id),'workflowTemplate',`+projectWorkflowTemplateSQL+`,
+ 'collaboration',p.collaboration,'team',p.team_id,'spaceId',p.space_id,'spaceKind',(select kind from spaces where id=p.space_id),'workflowTemplate',`+projectWorkflowTemplateSQL+`,
  'sharedAgents',array(select jsonb_build_object('id',g.agent_id,'name',v.name,'publishedName',v.name,'publishedOperation',agent_output_operation(v),'publishedLookup',v.resource_id is not null and agent_output_operation(v)='text' and not agent_uses_picture(v),'publishedVision',agent_uses_picture(v) and not agent_edits_picture(v),'publishedImageEdit',agent_edits_picture(v),'publishedOutline',coalesce(v.tool @> '{"operation":"pptx","contract":"pptx-outline-v1"}'::jsonb,false),'published',g.revision,'publishedReady',project_agent_admissible(p.id,g.agent_id,g.revision,$1)) from effective_project_agent_grants g join agent_revisions v on(v.agent_id,v.revision)=(g.agent_id,g.revision) where g.project_id=p.id and not project_agent_access(null,g.agent_id,g.revision,$1) order by v.name,g.agent_id),
  'adoption',(select jsonb_build_object('actor',member.display_name,'at',a.at) from answer_adoptions a join members member on member.id=a.actor where a.project_id=p.id),
  'distributionCases',`+distributionCasesSQL+`,'deliveries',array(select jsonb_build_object('id',d.id,'edition',d.edition,'time',d.created_at,'isPartial',d.partial,'distribution',distribution_state(d.id),'handoff',case when distribution_state(d.id) in('clear','reference') then d.handoff else '{}'::jsonb end) from deliveries d where d.project_id=p.id order by d.edition desc),
@@ -371,7 +393,7 @@ func (s Server) detail(w http.ResponseWriter, r *http.Request, u identity.Member
  'validated',agent_verified(g.agent_id,g.agent_revision),
  'ready',coalesce((a.published_revision=g.agent_revision or exists(select from effective_project_agent_grants e where (e.project_id,e.agent_id,e.revision)=(p.id,a.id,g.agent_revision))) and project_agent_admissible(p.id,g.agent_id,g.agent_revision,$1),false)) order by g.slot)
  from gap_bindings g join agents a on a.id=g.agent_id join agent_revisions v on(v.agent_id,v.revision)=(g.agent_id,g.agent_revision) left join model_revisions mr on (mr.resource_id,mr.revision)=(v.resource_id,v.resource_revision) join teams payer on payer.id=a.team_id left join team_members member_team on member_team.team_id=a.team_id and member_team.member_id=$1 where g.request_id=q.id and q.current_status='ready'),'[]')) from current_planning_requests q where project_id=p.id and project_revision>=p.revision-1 and actor=$1 order by created_at desc limit 1),
- 'messages',coalesce((select jsonb_agg(jsonb_build_object('seq',seq,'kind',m.kind,'mine',coalesce(m.author=$1 and m.kind='user',false),'body',case when m.planning_request is null or planning_context_readable(m.planning_request,$1,current_rules=>false) then m.body else '此答复引用的对话、规则或资料已变化，或当前无权查看。请重新核对。' end) order by seq) from messages m where m.project_id=p.id),'[]'),
+ 'messages',coalesce((select jsonb_agg(jsonb_build_object('seq',seq,'kind',m.kind,'authorName',case when m.kind='user' then (select display_name from members where id=m.author) end,'mine',coalesce(m.author=$1 and m.kind='user',false),'body',case when m.planning_request is null or planning_context_readable(m.planning_request,$1,current_rules=>false) then m.body else '此答复引用的对话、规则或资料已变化，或当前无权查看。请重新核对。' end) order by seq) from messages m where m.project_id=p.id),'[]'),
  'plan',(select jsonb_build_object('brief',brief,'quote',`+planQuoteSQL+`,
  'sources',coalesce((select jsonb_agg(jsonb_strip_nulls(jsonb_build_object('id',ps.source_id,'version',ps.source_version,'receiptStep',ps.receipt_step,
  'picture',case when source_is_picture(sv.media_type) then true end)) order by coalesce(ps.picture_order,ps.receipt_order,0),ps.source_id)
@@ -436,7 +458,7 @@ func (s Server) detail(w http.ResponseWriter, r *http.Request, u identity.Member
     'events',(select jsonb_agg(jsonb_build_object('action',action,'reason',case when f.notes_readable then ev.reason end,'version',artifact_version,'actor',m.display_name) order by ev.revision) from feedback_events ev join members m on m.id=ev.actor where ev.feedback_id=f.id)) order by f.created_at) from feedback_access f where f.artifact_id=a.id),'[]'),'file',(select filename from artifact_files where artifact_id=a.id and version=v.version and distribution_readable(a.id,v.version,$1))) order by a.ordinal) from artifacts a join artifact_access rights on rights.id=a.id join artifact_versions v on(v.artifact_id,v.version)=(a.id,a.current_version)
     left join rule_branch_steps rebuilt on (rebuilt.artifact_id,rebuilt.result_version)=(a.id,v.version) and rebuilt.mode<>'reuse'
     left join reviews e on (e.artifact_id,e.version)=(a.id,a.current_version) where a.project_id=p.id),'[]'),
- 'run',(select jsonb_build_object('id',r.id,'status',r.status,'controlRevision',r.control_revision,
+ 'run',(select jsonb_build_object('id',r.id,'planVersion',r.plan_version,'status',r.status,'controlRevision',r.control_revision,
  'general',exists(select from general_agent_runs g where g.run_id=r.id),
  'studioAssistant',(select jsonb_build_object('id',s.id,'draft',s.draft_id,'revision',s.revision,'team',s.team_id,'scope',s.agent_scope,
   'name',s.spec->>'name','purpose',s.spec->>'purpose','capabilities',s.spec->'capabilities','owner',s.owner=$1)

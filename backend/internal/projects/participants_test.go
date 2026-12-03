@@ -111,6 +111,92 @@ func TestTaskCollaborationRolesAndRevocationPostgres(t *testing.T) {
 		}
 		return w
 	}
+	t.Run("shared kickoff is atomic and safe to retry", func(t *testing.T) {
+		exec("insert into enterprise(name,default_team) values('协作测试',$1) on conflict do nothing", team)
+		exec("insert into team_members values($1,$2) on conflict do nothing", team, owner)
+		var teamSpace, personalSpace string
+		if err := db.QueryRow(ctx, "select id from spaces where team_id=$1 and kind='team'", team).Scan(&teamSpace); err != nil {
+			t.Fatal(err)
+		}
+		if err := db.QueryRow(ctx, "select id from spaces where owner_member_id=$1 and kind='personal'", owner).Scan(&personalSpace); err != nil {
+			t.Fatal(err)
+		}
+		create := func(key, goal, space string, emails []string, want int) string {
+			t.Helper()
+			members := []map[string]string{}
+			for _, email := range emails {
+				members = append(members, map[string]string{"email": email, "role": "reviewer"})
+			}
+			body, err := json.Marshal(map[string]any{"goal": goal, "team": team, "space": space, "collaboration": map[string]any{"members": members}})
+			if err != nil {
+				t.Fatal(err)
+			}
+			r := httptest.NewRequest(http.MethodPost, "/api/projects", bytes.NewReader(body)).WithContext(ctx)
+			r.AddCookie(&http.Cookie{Name: "aa_session", Value: tokens[owner]})
+			r.Header.Set("Idempotency-Key", key)
+			w := httptest.NewRecorder()
+			mux.ServeHTTP(w, r)
+			if w.Code != want {
+				t.Fatalf("kickoff %d, wanted %d: %s", w.Code, want, w.Body)
+			}
+			var result struct{ ID string }
+			if want == 201 {
+				if err := json.Unmarshal(w.Body.Bytes(), &result); err != nil || result.ID == "" {
+					t.Fatalf("missing kickoff id: %s", w.Body)
+				}
+			}
+			return result.ID
+		}
+		key, goal := uuid.NewString(), uuid.NewString()
+		emails := []string{reviewer + "@example.invalid"}
+		create(key, goal, teamSpace, append(emails, "missing@example.invalid"), 422)
+		create(key, goal, personalSpace, emails, 422)
+		var count int
+		if err := db.QueryRow(ctx, "select count(*) from projects where title=$1", goal).Scan(&count); err != nil || count != 0 {
+			t.Fatalf("partial kickoff: count=%d err=%v", count, err)
+		}
+		id := create(key, goal, teamSpace, emails, 201)
+		if create(key, goal, teamSpace, emails, 201) != id {
+			t.Fatal("retry opened another project")
+		}
+		create(key, goal+"changed", teamSpace, emails, 409)
+		var collaborative, review bool
+		if err := db.QueryRow(ctx, `select p.collaboration,m.can_review from projects p join project_members m on m.project_id=p.id where p.id=$1 and m.member_id=$2`, id, reviewer).Scan(&collaborative, &review); err != nil || !collaborative || !review {
+			t.Fatalf("missing kickoff role: %v", err)
+		}
+		listed := func(user string) bool {
+			t.Helper()
+			r := httptest.NewRequest(http.MethodGet, "/api/collaboration-tasks", nil).WithContext(ctx)
+			r.AddCookie(&http.Cookie{Name: "aa_session", Value: tokens[user]})
+			w := httptest.NewRecorder()
+			mux.ServeHTTP(w, r)
+			var tasks []struct {
+				ID, Role string
+				People   int
+			}
+			if w.Code != 200 || json.Unmarshal(w.Body.Bytes(), &tasks) != nil {
+				t.Fatalf("task listing: %d %s", w.Code, w.Body)
+			}
+			for _, task := range tasks {
+				if task.ID == id {
+					if task.Role != "reviewer" || task.People != 2 {
+						t.Fatalf("unexpected task summary: %+v", task)
+					}
+					return true
+				}
+			}
+			return false
+		}
+		if !listed(reviewer) || listed(nominee) {
+			t.Fatal("unexpected visibility in the shared task directory")
+		}
+		exec("delete from project_memberships where project_id=$1 and member_id=$2", id, reviewer)
+		if listed(reviewer) {
+			t.Fatal("revoked task remained listed")
+		}
+
+	})
+
 	revision := func() int {
 		t.Helper()
 		var value int

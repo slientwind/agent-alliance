@@ -448,6 +448,7 @@ export type RuleBranchStep = {
 };
 
 export type Project = Summary & {
+  collaboration?: boolean;
   workflowTemplate?: WorkflowTemplate | null;
   adoption?: { actor: string; at: string } | null;
   team: string;
@@ -559,7 +560,7 @@ export type Project = Summary & {
       }[];
     };
   };
-  messages: { seq: number; kind: string; body: string; mine?: boolean }[];
+  messages: { seq: number; kind: string; body: string; authorName?: string; mine?: boolean }[];
   plan: null | {
     rules: { revision: number; body: string | null; available: boolean; scoped?: boolean; steps?: number[] }[];
     brief: string;
@@ -605,6 +606,7 @@ export type Project = Summary & {
   feedbackOriginals: Record<string, string>;
   run: null | {
     id: string;
+    planVersion?: number;
     status: string;
     general?: boolean;
     studioAssistant?: import("./studio-client").PublishedAssistant | null;

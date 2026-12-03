@@ -1,3 +1,4 @@
+import { CollaborationBoard } from "./collaboration-task";
 import { AggregationScope } from "./aggregation-scope";
 import { fileFormats } from "./output-operations";
 import { PlanningInputs, planningRequestKey, selectedPins, type PlanningPin } from "./planning-inputs";
@@ -220,11 +221,13 @@ export function Work({
       team: "",
       model: "",
     });
+  const sharedTask = p.collaboration || (p.spaceKind === "team" && (p.participants.length > 1 || (p.plan?.nodes.length ?? 0) > 1));
   const previousFormats = p.suggestion?.requiredOutputs ?? p.previousPlanningOutputs ??
     [p.suggestion?.requiredOutput ?? p.previousPlanningOutput].filter((f): f is string => !!f);
   return (
     <div className="thread" ref={threadRef}>
       <h1>{p.title}</h1>
+      {sharedTask && <CollaborationBoard project={p} openArtifact={openArtifact} />}
       {p.spaceKind === "team" && <SystemMutations project={p.id} revision={p.revision} anchor={mutationAnchor} refresh={refresh} />}
       {p.run?.general && ["running", "paused"].includes(p.run.status) &&
         <ToolApprovals key={p.id} project={p} refresh={refresh} />}
@@ -257,6 +260,7 @@ export function Work({
           tabIndex={-1}
           className={m.kind === "user" ? "bubble user" : "bubble"}
         >
+          {sharedTask && <small>{m.kind === "user" ? m.authorName || "任务成员" : m.kind === "assistant" ? "AI 助手" : "任务动态"}</small>}
           {m.kind === "assistant" ? <MarkdownText content={m.body} /> : <div>{m.body}</div>}
           {m.kind === "user" && m.mine && p.spaceKind === "team" &&
             <GlossaryCorrection project={p.id} message={m.seq} />}
@@ -303,8 +307,8 @@ export function Work({
       {["brief", "plan"].includes(p.stage) &&
         p.owner === user.id &&
         (choices.length > 0 || !!pin) && (
-          <details className="card" open={!p.workflowTemplate && uploadedPins?.length && !p.plan && !p.suggestion ? true : undefined}>
-            <summary>根据对话推荐方案或直接回答</summary>
+          <details className="card" open={!p.workflowTemplate && (p.collaboration || uploadedPins?.length) && !p.plan && !p.suggestion ? true : undefined}>
+            <summary>{p.collaboration ? "请 AI 推荐 Agent 分工" : "根据对话推荐方案或直接回答"}</summary>
             <form
               key={p.suggestion?.id || p.revision}
               onSubmit={(e) => {

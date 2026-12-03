@@ -1,4 +1,4 @@
-import { BookOpenText, Bot, ChevronLeft, ChevronRight, Inbox, Layers, ListTodo, Moon, Plus, Search, Shield, Sun, UserRound } from "lucide-react";
+import { BookOpenText, Bot, ChevronLeft, ChevronRight, Inbox, Users, Layers, ListTodo, Moon, Plus, Search, Shield, Sun, UserRound } from "lucide-react";
 import type { Summary } from "./client";
 import type { SpaceOption } from "./eval-preflight";
 import type { Theme } from "./theme";
@@ -28,11 +28,13 @@ export function WorkspaceSidebar({
   spaceBusy?: boolean;
 }) {
   const nav = [
+    { id: "tasks", text: "协作任务", Icon: Users },
     { id: "library", text: "Agent 广场", Icon: Bot },
     { id: "knowledge", text: "知识与数据", Icon: BookOpenText },
     { id: "services", text: "后台与定时", Icon: ListTodo },
     { id: "history", text: "待办与审核", Icon: Inbox },
   ] as const;
+  const newLabel = spaces.find(item => item.id === space)?.kind === "team" ? "新建团队任务" : "新对话";
   const toggleLabel = collapsed ? "展开侧栏" : "折叠侧栏";
   const themeLabel = theme === "dark" ? "切换浅色主题" : "切换深色主题";
   return (
@@ -55,8 +57,8 @@ export function WorkspaceSidebar({
         </div>
       ))}
       <nav aria-label="工作区" className="rail-navigation">
-        <button type="button" className="rail-entry rail-new" onClick={onNew} title="新对话" aria-label="新对话" aria-keyshortcuts="Meta+N Control+N">
-          <Plus /><span className="rail-label">新对话</span>
+        <button type="button" className="rail-entry rail-new" onClick={onNew} title={newLabel} aria-label={newLabel} aria-keyshortcuts="Meta+N Control+N">
+          <Plus /><span className="rail-label">{newLabel}</span>
         </button>
         <button type="button" className="rail-entry" onClick={onSearch} title="搜索对话和操作" aria-label="搜索对话和操作" aria-haspopup="dialog" aria-keyshortcuts="Meta+K Control+K">
           <Search /><span className="rail-label">搜索对话</span>

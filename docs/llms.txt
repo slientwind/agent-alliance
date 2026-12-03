@@ -1,6 +1,6 @@
 # Agent Alliance
 
-> Open-source (Apache-2.0) self-hosted enterprise Personal Agent & Team Space platform built with Go 1.26, Temporal, PostgreSQL + pgvector, Docker Compose, and React 19.
+> Open-source (Apache-2.0) self-hosted collaboration workspace for people and multiple AI agents built with Go 1.26, Temporal, PostgreSQL + pgvector, Docker Compose, and React 19.
 
 - GitHub Repository: https://github.com/slientwind/agent-alliance
 - Latest Release: https://github.com/slientwind/agent-alliance/releases/tag/v0.2.1
