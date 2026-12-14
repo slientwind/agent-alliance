@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { api, type Project, type SourceReceiptRequest } from "./client";
 import { upload, type Source } from "./knowledge";
 
@@ -8,6 +8,7 @@ type Page = { rows: Passage[]; more: boolean };
 
 export function SourceReceipt({
   project,
+  submitter,
   request,
   sources,
   busy,
@@ -15,6 +16,7 @@ export function SourceReceipt({
   reloadSources,
 }: {
   project: Project;
+  submitter: string;
   request: SourceReceiptRequest;
   sources: Source[];
   busy: boolean;
@@ -27,6 +29,8 @@ export function SourceReceipt({
   const [cursors, setCursors] = useState([0]);
   const [quote, setQuote] = useState("");
   const [position, setPosition] = useState<number>();
+  const confirmation = useRef<HTMLDialogElement>(null);
+  const [filename, setFilename] = useState("");
   const run = project.run;
   if (!run) return null;
   const existing = sources.filter(
@@ -96,6 +100,17 @@ export function SourceReceipt({
         onSubmit={(event) => {
           event.preventDefault();
           const data = new FormData(event.currentTarget);
+          if (confirmation.current) {
+            if (!confirmation.current.open) {
+              const file = data.get("file");
+              const chosen = existing.find(s => s.id === selection?.id);
+              setFilename(chosen ? chosen.name + " · v" + chosen.version : file instanceof File ? file.name : "");
+              confirmation.current.showModal();
+              return;
+            }
+            if (!(event.nativeEvent as SubmitEvent).submitter?.hasAttribute("data-confirm")) return;
+            confirmation.current.close();
+          }
           void perform(async () => {
             const pin = await source(data);
             await api(
@@ -243,6 +258,20 @@ export function SourceReceipt({
           <button className="primary" disabled={stale}>
             {lookup ? "确认原句并继续回答" : "确认补件并继续核算"}
           </button>
+          {project.collaboration && request.receiptRevision != null && (
+            <dialog ref={confirmation} aria-label="核对补件">
+              <h2>核对补件</h2>
+              <p>提交者 · {submitter}</p>
+              <p>第 {step} 步 · {filename}</p>
+              {quote.trim() && <blockquote>{quote}</blockquote>}
+              <p>提交后恢复第 {step} 步，保留其他分支已完成的成果。依赖此步骤的任务将在前序都完成后继续。</p>
+              {stale && <p role="alert">原件已变化，请返回重新选择。</p>}
+              <div className="actions">
+                <button type="button" onClick={() => confirmation.current?.close()}>返回核对</button>
+                <button className="primary" data-confirm disabled={stale || busy}>提交资料并恢复执行</button>
+              </div>
+            </dialog>
+          )}
         </fieldset>
       </form>
     </section>

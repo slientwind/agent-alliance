@@ -762,7 +762,7 @@ export function Work({
             >
               {p.plan.nodes.some(n=>n.lookupPhase==="answer_calc") && <label><input type="checkbox" name="awaitReceipt" defaultChecked/>缺少金额时等待我补件</label>}
               {p.plan.nodes.some((n) => n.lookupPhase === "answer") && (
-                <label><input type="checkbox" name="awaitLookup" />原文不足时等待我补件</label>
+                <label><input type="checkbox" name="awaitLookup" />{p.collaboration ? "原文不足时等待补件人提交" : "原文不足时等待我补件"}</label>
               )}
 
               <p>
@@ -1034,7 +1034,7 @@ export function Work({
       {p.run?.ruleBranchRebuild && <RuleBranchSummary steps={p.run.ruleBranchRebuild.steps}/>}
       {p.run && (p.run.receiptRequests ?? (p.run.receiptRequest ? [p.run.receiptRequest] : [])).filter(request => request.canSubmit ?? (p.owner===user.id)).map(request => (
         <SourceReceipt key={`${p.run?.id}:${p.run?.controlRevision}:${request.step}:${request.receiptRevision ?? 0}`}
-          project={p} request={request} sources={sources} busy={busy} perform={perform} reloadSources={reloadSources}/>
+          project={p} submitter={user.name} request={request} sources={sources} busy={busy} perform={perform} reloadSources={reloadSources}/>
       ))}
       {p.run &&
         p.owner === user.id &&

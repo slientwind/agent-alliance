@@ -50,6 +50,16 @@ export function arrangeDraft(draft: PlanDraft, message: string) {
   };
 }
 
+// Resolve the inbox link against the current request, never just the ordinal.
+export function receiptStep(p: Project, actor: string, anchor: string | null) {
+  const run = p.run;
+  if (!anchor?.startsWith("receipt-") || !run || run.planVersion !== p.planVersion) return;
+  const pending = run.receiptRequests ?? (run.receiptRequest ? [run.receiptRequest] : []);
+  return pending.find((r) => !r.unavailable && (r.canSubmit ?? p.owner === actor) &&
+    r.step > 0 && p.plan?.nodes[r.step - 1] &&
+    anchor === `receipt-${run.id}-${r.step}-${r.receiptRevision ?? run.controlRevision}`)?.step;
+}
+
 export function questionFor(p: Project, actor: string, message: string, selected: string | null) {
   const mention = /^@([^\s]+)\s+([\s\S]+)$/.exec(message.trim());
   const nodes = p.plan?.nodes ?? [];

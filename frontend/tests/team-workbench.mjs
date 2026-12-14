@@ -1017,6 +1017,178 @@ try {
     }
     console.log("checked", width, paths.length, errors);
   }
+  // Receipt branch runs after the dashboard checks so the extra task cannot shift their counts.
+  if (process.env.WORKBENCH_TEST_WORKER) {
+    const goal = "核对包材报价回函与交期并汇总";
+    const quote = "供应商确认含税到厂价为每箱285元。";
+    async function create(path, data, status = 204, headers = {}) {
+      const res = await admin.request.post("/api/" + path, {
+        data,
+        headers: { "Idempotency-Key": crypto.randomUUID(), ...headers },
+      });
+      assert.equal(res.status(), status, path + " " + (res.ok() ? "" : await res.text()));
+      if (status !== 204) return res.json();
+    }
+    const { id } = await create(
+      "projects",
+      { goal, space: team.id, collaboration: { members: [{ email: "he@example.test", role: "contributor" }] } },
+      201,
+    );
+    const path = "projects/" + id;
+    const info = async (actor = admin) => (await actor.request.get("/api/" + path)).json();
+    const source = await create(path + "/sources?name=calendar.txt", Buffer.from("周五安排送达。"), 201, {
+      "Content-Type": "application/octet-stream",
+    });
+    const agents = await (await admin.request.get("/api/agents")).json();
+    const ids = ["报价助手", "交期助手", "汇总助手"].map(
+      (name) => agents.find((a) => (a.publishedName || a.name) === name).id,
+    );
+    await create(path + "/plan", {
+      expected: (await info()).revision,
+      brief: goal,
+      agents: ids,
+      agentRevisions: [1, 1, 1],
+      dependencies: [[], [], [1, 2]],
+      lookupSteps: [1],
+      sources: [{ id: source.id, version: 1 }],
+    });
+    const planned = await info();
+    assert.deepEqual(
+      planned.plan.nodes.map((n) => n.dependsOn),
+      [[], [1], [], [2, 3]],
+    );
+    const assignee = planned.participants.find((m) => m.name === "许禾").id;
+    await create(
+      path + "/steps/assign",
+      { expected: planned.revision, planVersion: planned.planVersion, step: 2, assignee },
+      200,
+    );
+    const host = await open(admin);
+    await host.goto("/chat/" + id);
+    await host.locator("#authorize-plan input[name=awaitLookup]").check();
+    await host.locator("#authorize-plan input[type=checkbox]:not([name=awaitLookup])").check();
+    await host.locator("#authorize-plan button.primary").click();
+    async function waitUntil(test) {
+      for (let i = 0; i < 60; i++) {
+        const p = await info();
+        if (test(p)) return p;
+        if (i === 59 || p.run?.status === "failed")
+          assert.fail(
+            JSON.stringify([
+              p.stage,
+              p.run?.status,
+              p.run?.attempts.map((a) => [a.step, a.status]),
+              p.run?.receiptRequests?.length,
+              await host.getByRole("alert").allTextContents(),
+            ]),
+          );
+        await host.waitForTimeout(300);
+      }
+    }
+    const held = await waitUntil(
+      (p) => p.run?.receiptRequests?.some((r) => r.step === 2) && p.artifacts.some((a) => a.ordinal === 3),
+    );
+    assert.deepEqual(held.artifacts.map((a) => a.ordinal).sort(), [1, 3]);
+    assert.equal((await info(helper)).run.receiptRequests[0].canSubmit, true);
+    assert.equal((await reader.request.get("/api/" + path)).status(), 404);
+    await host.locator(".coord-map").getByText("第 2 步 · 等原件", { exact: true }).waitFor();
+    await host.locator(".coord-map").getByText("第 4 步 · 等前序", { exact: true }).waitFor();
+    const inquiry = await create(
+      path + "/steps/ask",
+      {
+        expected: held.revision,
+        planVersion: held.planVersion,
+        step: 2,
+        assignee,
+        question: "纸质报价回函到了吗？",
+      },
+      200,
+    );
+    const supplier = await open(helper);
+    await supplier.goto("/inbox");
+    await supplier.getByLabel("当前空间", { exact: true }).selectOption(team.id);
+    await supplier
+      .getByRole("button", { name: /纸质报价回函到了吗/ })
+      .first()
+      .click();
+    await supplier.locator("#question-" + inquiry.id + " textarea").fill("纸质回函已到，马上上传");
+    await supplier.getByRole("button", { name: "提交答复" }).click();
+    const answered = await waitUntil((p) =>
+      p.stepQuestions.some((q) => q.id === inquiry.id && q.answer === "纸质回函已到，马上上传"),
+    );
+    assert.equal(answered.run.receiptRequests.length, 1);
+    assert.deepEqual(answered.artifacts.map((a) => a.ordinal).sort(), [1, 3]);
+    await supplier.goto("/inbox");
+    await supplier
+      .getByRole("button", { name: /补交步骤原件/ })
+      .first()
+      .click();
+    const form = supplier.locator("[id^=receipt-]").filter({ hasText: "补充引用原件" });
+    await form.waitFor();
+    const details = supplier.getByRole("region", { name: "步骤详情" });
+    await details.getByText("第 2 步 · 报价助手").waitFor();
+    await supplier
+      .locator(".composer")
+      .getByText(/同事待办 · 第 2 步/)
+      .waitFor();
+    const link = supplier.url();
+    assert.match(link, /task=receipt-/);
+    await supplier.setViewportSize({ width: 390, height: 844 });
+    await supplier.reload();
+    await form.waitFor();
+    assert.equal(await details.count(), 0);
+    await supplier.setViewportSize({ width: 1440, height: 900 });
+    await details.waitFor();
+    await form
+      .getByLabel("补充原件")
+      .setInputFiles({ name: "报价回函.txt", buffer: Buffer.from(quote), mimeType: "text/plain" });
+    await form.getByRole("button", { name: "上传并查看原句" }).click();
+    await form.getByRole("button", { name: /供应商确认含税到厂价/ }).click();
+    const confirm = form.getByRole("button", { name: "确认原句并继续回答" });
+    await confirm.click();
+    const modal = supplier.getByRole("dialog", { name: "核对补件" });
+    await modal.getByText("提交者 · 许禾").waitFor();
+    await modal.getByText(quote, { exact: true }).waitFor();
+    await modal.getByRole("button", { name: "返回核对" }).click();
+    assert.equal((await info()).run.receiptRequests.length, 1);
+    await confirm.click();
+    await capture(supplier, "receipt");
+    const submission = supplier.waitForResponse((r) => r.url().endsWith("/lookup-receipts"));
+    await modal.getByRole("button", { name: "提交资料并恢复执行" }).click();
+    const receipt = await submission;
+    assert.ok(receipt.ok(), String(receipt.status()));
+    const ready = await waitUntil((p) => p.stage === "review");
+    assert.equal(ready.run.id, held.run.id);
+    assert.equal(ready.artifacts.length, 4);
+    assert.ok(ready.artifacts.find((a) => a.ordinal === 2).body.includes(quote));
+    assert.equal(ready.artifacts.find((a) => a.ordinal === 3).id, held.artifacts.find((a) => a.ordinal === 3).id);
+    assert.equal(ready.run.attempts.filter((a) => a.step === 3).length, 1);
+    assert.equal(ready.run.receiptRequests.length, 0);
+    await host
+      .locator(".coord-progress")
+      .filter({ hasText: /4 \/ 4/ })
+      .waitFor();
+    await supplier.reload();
+    await supplier
+      .getByText(/这条待办已更新/)
+      .first()
+      .waitFor();
+    assert.equal(await form.count(), 0);
+    assert.equal(await details.count(), 0);
+    const pending = await helper.request.get("/api/projects/review-inbox?project=" + id);
+    assert.ok(pending.ok());
+    assert.equal(
+      (await pending.json()).some((t) => ["question", "receipt"].includes(t.kind)),
+      false,
+    );
+    for (const tab of [host, supplier]) {
+      await tab.goto("/inbox");
+      await tab.waitForLoadState("networkidle");
+    }
+    await host.close();
+    await supplier.close();
+    console.log("checked parallel lookup, delegated receipt upload and downstream resumption");
+  }
   assert.deepEqual(errors, []);
 } finally {
   await browser.close();

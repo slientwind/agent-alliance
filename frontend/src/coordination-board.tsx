@@ -4,6 +4,7 @@ import { ArrowRight, Users, X } from "lucide-react";
 import { api, statusLabel, type Member, type Project } from "./client";
 import type { Source } from "./knowledge";
 import { participantRole } from "./task-collaboration";
+import { receiptStep } from "./room-actions";
 import { outputOperations } from "./output-operations";
 
 type Run = NonNullable<Project["run"]>;
@@ -251,6 +252,7 @@ export function CollaborationBoard({
 }: Props) {
   const [params, setParams] = useSearchParams();
   const selected = Number(params.get("step"));
+  const receipt = receiptStep(p, user.id, params.get("task"));
   const activity = params.get("view") === "activity";
   const select = (step?: number) => {
     const next = new URLSearchParams();
@@ -266,7 +268,7 @@ export function CollaborationBoard({
   const pending = useRef<{ body: string; key: string } | null>(null);
   const run = p.run?.planVersion === p.planVersion && !(p.run?.general && p.stage === "brief" && p.collaboration) ? p.run : null;
   const nodes = p.plan?.nodes ?? [],
-    step = Number.isInteger(selected) && selected > 0 && selected <= nodes.length && params.get("plan") === String(p.planVersion) ? selected : 0,
+    step = receipt ?? (Number.isInteger(selected) && selected > 0 && selected <= nodes.length && params.get("plan") === String(p.planVersion) ? selected : 0),
     node = nodes[step - 1];
   const executor = node?.toolChoice?.selected === 2 ? node.toolChoice : node;
   const stepOwner = p.stepCoordinators?.find((c) => c.step === step);
@@ -562,7 +564,7 @@ export function CollaborationBoard({
             {node && executor && <section
               id="coordination-step-detail"
               tabIndex={-1}
-              className="coord-detail wb-side"
+              className={receipt ? "coord-detail wb-side receipt-context" : "coord-detail wb-side"}
               onKeyDown={e => { if (e.key === "Escape") select(); }}
               aria-label="步骤详情"
               key={step}

@@ -39,6 +39,11 @@ class Provider(http.server.BaseHTTPRequestHandler):
             message = "初稿只在个人空间核对。"
             if "整理公开简报" in context:
                 message = "团队简报已按交付周期整理。"
+        prompt = request["messages"][0]["content"]
+        if "选择一至六个原文" in prompt:
+            message = json.dumps({"terms": ["到厂价", "含税", "报价回函"]}, ensure_ascii=False)
+        elif "使用上一步查得的原文" in prompt and "供应商确认含税到厂价为每箱285元" in context:
+            message = json.dumps({"answer": "每箱285元", "references": [1]}, ensure_ascii=False)
         body = json.dumps({
             "id": "fixture", "model": "fixture",
             "choices": [{"index": 0, "message": {"role": "assistant", "content": message},

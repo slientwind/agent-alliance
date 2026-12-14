@@ -50,7 +50,7 @@ import {
   type HistoryView,
 } from "./conversation-history";
 import type { FeedbackDraft } from "./feedback";
-import { arrangeDraft, assignCoordinator, isPlanSuggestion, questionFor, requestsCollaboration, upgradeRequest } from "./room-actions";
+import { arrangeDraft, assignCoordinator, isPlanSuggestion, questionFor, receiptStep, requestsCollaboration, upgradeRequest } from "./room-actions";
 import { currentPlan, type PlanDraft } from "./plan-editor";
 import type { RevisionDraft } from "./artifact-editor";
 import { AgentPicker } from "./agent-picker";
@@ -1066,9 +1066,11 @@ function App() {
             }
             return;
           }
-          const params = new URLSearchParams(route.search);
-          const selected = params.get("step");
-          if (selected && params.get("plan") !== String(p.planVersion)) throw new Error("方案已更新，请重新选择步骤。");
+          const params = roomParams;
+          const selected = activeStep;
+          if (outdatedReceipt && draft.trim().startsWith("@"))
+            throw new Error("补件待办已更新，请先选择当前步骤。");
+          if (selected && !linkedReceipt && params.get("plan") !== String(p.planVersion)) throw new Error("方案已更新，请重新选择步骤。");
           if (isPlanSuggestion(p, user!.id, draft)) {
             await api("projects/" + p.id + "/messages", "POST", { body: draft, planSuggestion: true });
             drafts.current.delete(p.id);
@@ -1625,6 +1627,10 @@ function App() {
       )}
     </>
   );
+  const roomParams = new URLSearchParams(route.search);
+  const linkedReceipt = p && receiptStep(p, user.id, roomParams.get("task"));
+  const outdatedReceipt = roomParams.get("task")?.startsWith("receipt-") && !linkedReceipt;
+  const activeStep = linkedReceipt ? String(linkedReceipt) : roomParams.get("step");
   const visiblePage = routePanel && !dialogPanel;
   const administratorPage = routePanel !== "" && workspacePage(routePanel)?.path.startsWith("/admin");
   const canvasArtifact = !visiblePage && canvasTarget
@@ -1833,7 +1839,8 @@ function App() {
             >
               {p?.collaboration && !!p.plan?.nodes.length && <small>
                 {p.stage === "delivered" && p.owner === user.id ? "发送“把本次流程沉淀成团队 Agent”创建或打开助手草稿" :
-                  <>@姓名 + 问题将发送至同事待办 · 第 {new URLSearchParams(route.search).get("step") || 1} 步</>}
+                  outdatedReceipt ? <span role="status">这条待办已更新，请在工作流中选择当前步骤。</span> :
+                  <>@姓名 + 问题将发送至同事待办 · 第 {activeStep || 1} 步</>}
                 {canvasArtifact && (p.canReviewContent ?? p.canReview) && p.stage === "review" && canvasVersion === canvasArtifact.version &&
                   ` · 对 v${canvasVersion} 发送“要求修改：…”或“请按 / 请将 / 请改为 / 请补充”开头的指令，将授权调用一次原 Agent 修订当前步骤`}
               </small>}

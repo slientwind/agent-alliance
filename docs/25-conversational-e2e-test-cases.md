@@ -1,6 +1,6 @@
 # Agent Alliance 对话驱动工作台 · 端到端集成测试 Case（Browser Agent 专用）
 
-最后更新：2026 年 12 月 14 日<br>
+最后更新：2026 年 12 月 15 日<br>
 配套真源：[产品方案 (18-vnext-product-ia.md)](18-vnext-product-ia.md) · [技术架构 (20-vnext-technical-architecture.md)](20-vnext-technical-architecture.md) · [交互规范 (21-vnext-uiux-spec.md)](21-vnext-uiux-spec.md) · [团队工作台原型](../design-lab/workbench/index.html#home) · [全栈历史验收基线 (23-vnext-browser-test-plan.md)](23-vnext-browser-test-plan.md)
 
 ---
@@ -248,6 +248,7 @@ python3 -m http.server 8417 --bind 127.0.0.1 --directory design-lab/workbench
   - 答复提交后问答卡变为绿色已答复态、该问答待办从 `#inbox` 消除，但**报价分支仍处于 `等资料` 且许禾的「补充资料」待办依然存在**（严格区分问答上下文与正式补件）。
 
 ### `E2E-18` 许禾视角补件待办直达与正式提交唤醒执行流
+- **模式 B** 正式应用把原文检索与引用回答拆成两个执行步骤。按待办的运行与步骤定位，不能写死原型序号。启动时选择「原文不足时等待补件人提交」。从「我的待办」打开「补交步骤原件」，上传文本并选取原句，点「确认原句并继续回答」。核对提交身份、文件版本、原句及影响范围，先返回核对，再提交。确认原运行恢复，交期成果 ID 和尝试数不变。重开旧链接不再提供补件操作。
 - **前置条件**：接续 `E2E-17`，身份 `许禾`。
 - **操作步骤**：
   1. 进入 `#inbox`，点击 `补充资料 · 供应商报价回函（冬季包材供应商比价）`。

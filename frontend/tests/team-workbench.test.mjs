@@ -294,3 +294,24 @@ test("upgrade recognizes a direct request and keeps role suggestions out of acce
     assert.deepEqual(room.upgradeRequest({ ...p, ...guarded }, agents), { expected: 9, instruction: "" });
   }
 });
+
+test("receipt links resolve only the active run, step, request revision and current submitter", () => {
+  const request = { step: 2, receiptRevision: 9, canSubmit: true };
+  const run = { id: "r", planVersion: 4, controlRevision: 3, receiptRequests: [request] };
+  const p = { owner: "lin", planVersion: 4, plan: { nodes: [{}, {}] }, run };
+  const anchor = "receipt-r-2-9";
+  const resolve = (value = anchor) => room.receiptStep(p, "he", value);
+  assert.equal(resolve(), 2);
+  for (const stale of ["receipt-other-2-9", "receipt-r-1-9", "receipt-r-2-3", "receipt-r-2-09", null])
+    assert.equal(resolve(stale), undefined);
+  run.planVersion++;
+  assert.equal(resolve(), undefined);
+  run.planVersion--;
+  request.canSubmit = false;
+  assert.equal(resolve(), undefined);
+  request.canSubmit = true;
+  request.unavailable = true;
+  assert.equal(resolve(), undefined);
+  run.receiptRequests = [];
+  assert.equal(resolve(), undefined);
+});

@@ -470,6 +470,9 @@
   color: var(--brand);
 }
 @media (max-width: 1100px) {
+  .coordination .receipt-context {
+    display: none;
+  }
   .workspace-area:has(.wb-side) > .chat {
     padding-right: 10px;
   }
