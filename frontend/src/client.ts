@@ -228,6 +228,7 @@ export type KnowledgeCitation = {
 };
 
 export type BusinessProvenance = {
+  excerpt?: { actor: string; turn: number; position: number };
   viewId: string;
   viewName: string;
   source: string;
@@ -615,6 +616,7 @@ export type Project = Summary & {
   artifacts: Artifact[];
   feedbackOriginals: Record<string, string>;
   run: null | {
+    activityReadable?: boolean;
     id: string;
     planVersion?: number;
     status: string;

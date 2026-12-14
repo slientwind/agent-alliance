@@ -1601,6 +1601,217 @@ try {
       }
     }
   }
+  // Live inventory queries use an ephemeral OAuth issuer and an ERP fixture.
+  if (process.env.WORKBENCH_TEST_VIEW) {
+    const endpoint = new URL(process.env.WORKBENCH_FIXTURE_ENDPOINT);
+    assert.equal(endpoint.hostname, "127.0.0.1");
+    const send = async (method, path, data) => {
+      const result = await admin.request.fetch(path, { method, data });
+      assert.ok(result.ok(), path + " " + result.status() + " " + (result.ok() ? "" : await result.text()));
+      return result;
+    };
+    const me = (await (await admin.request.get("/api/me")).json()).id;
+    const dept = (await (await send("POST", "/api/admin/departments", { name: "仓储测试组" })).json()).id;
+    await send("PUT", "/api/admin/members/" + me + "/department", {
+      department: dept,
+      previous: "",
+      reason: "验证当前部门行权限",
+    });
+    const allow = "/api/admin/integrations/outbound-hosts";
+    const hosts = await (await admin.request.get(allow)).json();
+    const old = hosts.find((h) => h.host === endpoint.hostname && h.port === Number(endpoint.port));
+    await send("PUT", allow, {
+      host: endpoint.hostname,
+      port: Number(endpoint.port),
+      trustedNetworks: ["127.0.0.1/32"],
+      enabled: true,
+      expectedRevision: old?.revision || 0,
+    });
+    const connector = crypto.randomUUID();
+    const path = base + "/business/connectors/" + connector;
+    const param = { type: "string", location: "query", required: true };
+    const configureSource = (path, name) =>
+      send("PUT", path, {
+        name,
+        category: "erp",
+        provider: "openapi",
+        driver: "openapi_rest",
+        endpoint: endpoint.origin,
+        enabled: true,
+        authMode: "obo",
+        settings: {
+          resources: { obo_employee_param: "employee", obo_department_param: "department" },
+          obo: {
+            protocol: "rfc8693",
+            issuer: endpoint.origin,
+            subjectAudience: "team",
+            resource: endpoint.origin,
+            tokenUrl: endpoint.origin + "/token",
+            introspectUrl: endpoint.origin + "/introspect",
+          },
+        },
+        operations: [
+          {
+            name: "stock",
+            description: "仓库盘点",
+            method: "GET",
+            path: "/stock",
+            risk: "read",
+            parameters: { employee: param, department: param },
+          },
+        ],
+        credential: { appKey: crypto.randomUUID(), appSecret: crypto.randomUUID() },
+      });
+    await configureSource(path, "库存台账");
+    await send("PUT", path + "/obo-identities/" + me, {
+      issuerSubject: "lin",
+      employeeNo: "E1",
+      departmentCode: "D1",
+    });
+    await send("POST", path + "/obo", { subjectToken: process.env.WORKBENCH_TEST_SUBJECT });
+    const view = base + "/business/views/" + process.env.WORKBENCH_TEST_VIEW;
+    await send("PUT", view, {
+      connectorId: connector,
+      name: "补货周期台账",
+      description: "华东仓安全库存",
+      operation: "stock",
+      enabled: true,
+      sensitivity: "internal",
+      dimensions: {
+        sku: { label: "物料", source: "sku", type: "string" },
+        available: { label: "可用库存", source: "available", type: "integer" },
+        safety: { label: "安全库存", source: "safety", type: "integer" },
+      },
+      metrics: {},
+      rls: { employee_no: "employee", dept_id: "department" },
+    });
+    const tab = await open(admin);
+    await tab.goto("/chat");
+    await tab.getByLabel("当前空间", { exact: true }).selectOption(team.id);
+    await tab.getByRole("button", { name: /单步直出/ }).click();
+    await tab.getByLabel("模型档位").waitFor();
+    await tab.getByRole("button", { name: "发送消息" }).click();
+    const answer = tab.locator(".wb-answer");
+    await answer
+      .getByText(/缺口 23 件/)
+      .waitFor({ timeout: 18000 })
+      .catch(async (e) => {
+        console.log("inventory", await tab.getByRole("alert").allTextContents(), await answer.allTextContents());
+        throw e;
+      });
+    assert.equal(await tab.locator(".coordination, #coordination-plan").count(), 0);
+    await answer.getByText(/OBO 身份 · 林岚/).waitFor();
+    const badge = answer.getByRole("button", { name: "补货周期台账 · 查看台账摘录" });
+    const loaded = tab.waitForResponse((r) => r.url().includes("/business-excerpts/"));
+    await badge.click();
+    const excerpt = await loaded;
+    assert.equal(excerpt.status(), 200, await excerpt.text());
+    assert.match(excerpt.headers()["cache-control"], /no-store/);
+    const modal = tab.getByRole("dialog", { name: "只读台账摘录" });
+    await modal.getByRole("cell", { name: "华东仓纸箱" }).waitFor();
+    assert.equal(await modal.locator("tbody tr").count(), 1);
+    assert.doesNotMatch(await modal.innerText(), /其他员工数据|其他部门数据|employee|department/);
+    await capture(tab, "inventory");
+    await modal.getByRole("button", { name: "关闭摘录" }).click();
+    assert.equal((await helper.request.get(excerpt.url())).status(), 404);
+    assert.equal((await admin.request.get(excerpt.url().replace("version=1", "version=2"))).status(), 404);
+    for (const name of ["采购订单", "供应商名录"]) {
+      await configureSource(base + "/business/connectors/" + crypto.randomUUID(), name);
+    }
+    const oldNote = await admin.request.post(base + "/knowledge/documents", {
+      data: { title: "旧版包装制度", body: "此制度已过期，不得再引用。" },
+      headers: { "Idempotency-Key": crypto.randomUUID() },
+    });
+    assert.equal(oldNote.status(), 201);
+    const noteID = (await oldNote.json()).documentId;
+    await send("PUT", base + "/knowledge/documents/" + noteID, {
+      expectedVersion: 1,
+      docStatus: "deprecated",
+      authorityLevel: 2,
+      sensitivity: "internal",
+    });
+    const knowledge = await open(admin);
+    await knowledge.goto("/knowledge");
+    await knowledge.getByLabel("当前空间", { exact: true }).selectOption(team.id);
+    const obsolete = knowledge.getByText("旧版包装制度", { exact: true });
+    await obsolete.waitFor();
+    await obsolete.locator("..").getByText("已作废", { exact: true }).waitFor();
+    assert.equal(await knowledge.getByRole("link", { name: "旧版包装制度" }).count(), 0);
+    await knowledge.getByRole("tab", { name: "业务系统与数据视图" }).click();
+    const stock = knowledge.getByRole("article").filter({ hasText: "库存台账" });
+    await stock.getByRole("button", { name: "测试行权限连通" }).click();
+    assert.equal(await knowledge.getByText("OBO 员工及当前部门行权限").count(), 3);
+    assert.equal(await knowledge.getByText("读 L0 · 系统写回须经 L2 预览确认").count(), 3);
+    await knowledge.getByText(/连通 · 1 行 · 仅限获授权的本人及当前部门记录/).waitFor();
+    await knowledge.getByText("补货周期台账", { exact: true }).click();
+    await capture(knowledge, "business");
+    await stock.getByRole("button", { name: "撤销本人授权" }).click();
+    await stock.getByRole("button", { name: "保留授权" }).click();
+    assert.equal((await admin.request.get(excerpt.url())).status(), 200);
+    await stock.getByRole("button", { name: "撤销本人授权" }).click();
+    await stock.getByRole("button", { name: "确认撤销" }).click();
+    await stock.getByText(/已撤销本人授权/).waitFor();
+    await stock.getByRole("button", { name: "测试行权限连通" }).click();
+    await knowledge.getByText("请为当前员工完成 OAuth 授权。").waitFor();
+    await knowledge.getByRole("tab", { name: "术语口径与母版" }).click();
+    const standards = [
+      ["含税到厂价", "到厂价", "含税单价与分摊至每件的运费之和", "docx", "采购报价函"],
+      ["安全库存水位", "库存下限", "补货周期内所需的最低可用库存", "xlsx", "安全库存核算表"],
+      ["净销售额", "销售净额", "销售收入扣除退货和折让", "pptx", "经营分析简报"],
+    ];
+    for (const [term, alias, definition] of standards) {
+      await knowledge.getByRole("button", { name: "新增术语" }).click();
+      const form = knowledge.getByRole("form", { name: "编辑术语口径" });
+      await form.getByLabel("术语", { exact: true }).fill(term);
+      await form.getByLabel("同义词").fill(alias);
+      await form.getByLabel("口径说明").fill(definition);
+      await form.getByRole("button", { name: "保存术语" }).click();
+      await knowledge.getByRole("rowheader", { name: term, exact: true }).waitFor();
+    }
+    await knowledge.getByText("上传官方母版").click();
+    for (const [, , , ext, name] of standards) {
+      await knowledge.getByLabel("母版名称").fill(name);
+      await knowledge.getByLabel("母版文件").setInputFiles(process.env.WORKBENCH_TEST_TLS + "/test." + ext);
+      await knowledge.getByRole("button", { name: "上传母版" }).click();
+      const entry = knowledge.getByRole("listitem").filter({ has: knowledge.getByText(name, { exact: true }) });
+      await entry.getByRole("button", { name: "设为空间默认" }).click();
+      await entry.getByText(/默认母版/).waitFor();
+      const url = await entry.getByRole("link", { name: "下载母版" }).getAttribute("href");
+      const file = await helper.request.get(url);
+      assert.equal(file.status(), 200);
+      assert.equal((await file.body()).subarray(0, 2).toString(), "PK");
+    }
+    await knowledge.reload();
+    await knowledge.getByRole("tab", { name: "术语口径与母版" }).click();
+    for (const [term, , , , name] of standards) {
+      await knowledge.getByRole("rowheader", { name: term, exact: true }).waitFor();
+      await knowledge.getByText(name, { exact: true }).waitFor();
+    }
+    assert.equal(await knowledge.getByText(/默认母版/).count(), 3);
+    await capture(knowledge, "standards");
+    await knowledge.getByRole("tab", { name: "空间知识库" }).click();
+    const gap = knowledge.getByRole("listitem").filter({ hasText: "冬季冷链包装保温标准" });
+    await gap.getByRole("button", { name: "发起补齐对话" }).click();
+    await knowledge.waitForURL("**/chat");
+    assert.match(
+      await knowledge.getByLabel("消息", { exact: true }).inputValue(),
+      /整理《冬季冷链包装保温标准》初稿/,
+    );
+    await knowledge.waitForLoadState("networkidle");
+    await knowledge.close();
+    console.log("checked business views, glossary and three official template formats");
+    assert.equal((await admin.request.get(excerpt.url())).status(), 404);
+    const projectPath = "/api/projects/" + tab.url().split("/").at(-1);
+    const snapshot = tab.waitForResponse((r) => new URL(r.url()).pathname === projectPath && r.status() === 200);
+    await tab.reload();
+    assert.doesNotMatch(await (await snapshot).text(), /缺口 23 件|华东仓纸箱/);
+    await tab.getByText("即时对话模式").waitFor();
+    assert.doesNotMatch(await tab.innerText("body"), /缺口 23 件|查看台账摘录/);
+    console.log("checked OBO stock query, row isolation, excerpt and revocation");
+    await tab.goto("/inbox");
+    await tab.waitForLoadState("networkidle");
+    await tab.close();
+  }
   assert.deepEqual(errors, []);
 } finally {
   await browser.close();

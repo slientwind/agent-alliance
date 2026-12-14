@@ -48,3 +48,38 @@
   background: var(--bg-surface);
 }
 .transfer-preview p { margin-bottom: 0; }
+
+.business-excerpt {
+  margin-top: 12px;
+  padding: 10px 12px;
+  border-left: 3px solid #528ed6;
+  background: color-mix(in srgb, #528ed6 10%, transparent);
+  border-radius: 6px;
+  font-size: 13px;
+  line-height: 1.7;
+}
+.business-excerpt button {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: 8px;
+}
+.business-excerpt dialog {
+  width: min(580px, calc(100vw - 32px));
+}
+.excerpt-data {
+  overflow: auto;
+  max-height: 52dvh;
+}
+.excerpt-data table {
+  width: 100%;
+  border-collapse: collapse;
+  font-variant-numeric: tabular-nums;
+}
+.excerpt-data :is(td,th) {
+  text-align: left;
+  border-bottom: 1px solid var(--line);
+  padding: 9px;
+  min-width: 6em;
+  overflow-wrap: anywhere;
+}

@@ -8,10 +8,14 @@ import (
 	"io"
 	"net/http"
 	"net/url"
+	"os"
 	"regexp"
 	"slices"
 	"strings"
+	"sync"
 	"time"
+
+	"alliance/internal/resources"
 )
 
 var pathValuePattern = regexp.MustCompile(`^[A-Za-z0-9_-][A-Za-z0-9_.-]{0,159}$`)
@@ -77,11 +81,19 @@ func readOperation(c Connector, name string) (Operation, error) {
 	return Operation{}, ErrBadQuery
 }
 
+var businessTransport = sync.OnceValues(func() (*http.Transport, error) {
+	return resources.EnterpriseTransport(os.Getenv("BUSINESS_CA_FILE"))
+})
+
 func (s Server) businessClient(ctx context.Context, endpoint string) (*http.Client, error) {
 	if s.HTTP != nil {
 		return s.HTTP(ctx, endpoint)
 	}
-	base := &http.Client{Timeout: 8 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
+	transport, err := businessTransport()
+	if err != nil {
+		return nil, err
+	}
+	base := &http.Client{Transport: transport, Timeout: 8 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
 	return s.Egress.Client(ctx, endpoint, false, base)
 }
 

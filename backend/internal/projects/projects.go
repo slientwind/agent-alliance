@@ -482,6 +482,7 @@ func (s Server) detail(w http.ResponseWriter, r *http.Request, u identity.Member
     left join rule_branch_steps rebuilt on (rebuilt.artifact_id,rebuilt.result_version)=(a.id,v.version) and rebuilt.mode<>'reuse'
     left join reviews e on (e.artifact_id,e.version)=(a.id,a.current_version) where a.project_id=p.id),'[]'),
  'run',(select jsonb_build_object('id',r.id,'planVersion',r.plan_version,'status',r.status,'controlRevision',r.control_revision,
+ 'activityReadable',run_review_notes_readable(r.id,$1) and (r.trace_expires_at is null or r.trace_expires_at>statement_timestamp()),
  'general',exists(select from general_agent_runs g where g.run_id=r.id),
  'studioAssistant',(select jsonb_build_object('id',s.id,'draft',s.draft_id,'revision',s.revision,'team',s.team_id,'scope',s.agent_scope,
   'name',s.spec->>'name','purpose',s.spec->>'purpose','capabilities',s.spec->'capabilities','owner',s.owner=$1)

@@ -298,7 +298,28 @@ try {
   await click("space:team");
   await go("resources");
   assert.doesNotMatch(await page.innerText("body"), /个人验收资料/);
-  console.log("checked scoped knowledge, text entry and gap handoff");
+  await go("home");
+  await click("home-starter:0");
+  await page.locator(".home-send").click();
+  await page.getByText(/OBO 身份/).first().waitFor();
+  const stockURL = page.url();
+  await go("resources");
+  await click("res-tab:1");
+  await click("conn-test:1");
+  await click("conn-revoke:1");
+  await click("conn-confirm:1");
+  await action("conn-authorize:1").waitFor();
+  await role(1);
+  await click("res-tab:1");
+  await action("conn-test:1").waitFor();
+  await role(0);
+  await click("res-tab:1");
+  await click("conn-authorize:1");
+  await page.goto(stockURL);
+  await page.reload();
+  await page.getByText("本人授权已撤销，无法读取原答复。").waitFor();
+  assert.doesNotMatch(await page.innerText("body"), /1,240 卷|补货周期台账 · 现行有效/);
+  console.log("checked scoped knowledge, text entry, gap handoff and grant revocation");
   for (const [width, height] of [
     [1440, 900],
     [1024, 768],

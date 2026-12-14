@@ -1,3 +1,4 @@
+import { BusinessExcerpt } from "./business-excerpt";
 import { useEffect, useRef, useState } from "react";
 import { BookOpen, ShieldCheck } from "lucide-react";
 import { api, type Artifact, type KnowledgeCitation, type Project } from "./client";
@@ -14,6 +15,8 @@ export function ArtifactEvidence({ artifact, openCitation }: { artifact: Artifac
         </button>
       </li>)}
     </ul>}
+    {artifact.businessProvenance?.map(item => item.excerpt &&
+      <BusinessExcerpt key={[artifact.id,artifact.version,item.excerpt.turn,item.excerpt.position].join("/")} artifact={artifact} item={item}/>)}
     {artifact.businessProvenance?.map((item, index) => <details className="business-provenance" key={item.viewId + "/" + index}>
       <summary>取数口径 · {item.viewName}</summary>
       <dl>

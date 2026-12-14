@@ -94,12 +94,28 @@ function ConnectorCard({ base, connector, views, admin, space, edit }: {
   const [summary, setSummary] = useState("");
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
+  const [confirmRevoke, setConfirmRevoke] = useState(false);
   const [binding, setBinding] = useState(false);
   const view = views.find(item => item.id === viewID) || views[0];
   const path = base + `connectors/${connector.id}`;
   const employee = connector.authMode === "obo";
 
+  async function revoke() {
+    setBusy(true); setError("");
+    try {
+      await api(path + "/obo", "DELETE");
+      setOBO({ bound: true, authorized: false });
+      setConfirmRevoke(false);
+      setSummary("已撤销本人授权。重新授权后可发起新查询。");
+    } catch (error) {
+      setError((error as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  }
+
   async function test() {
+    setConfirmRevoke(false);
     setError(""); setSummary(""); setBusy(true);
     try {
       if (employee) {
@@ -156,10 +172,18 @@ function ConnectorCard({ base, connector, views, admin, space, edit }: {
     </select></label>}
     <div className="knowledge-actions">
       <button type="button" disabled={busy || !connector.enabled} onClick={() => void test()}>{employee ? "测试行权限连通" : "测试连通"}</button>
+      {employee && obo?.authorized && !confirmRevoke && <button type="button" disabled={busy} onClick={() => setConfirmRevoke(true)}>撤销本人授权</button>}
       {admin && <button type="button" disabled={busy} onClick={edit}>连接器设置</button>}
       {admin && employee && <button type="button" aria-expanded={binding} disabled={busy} onClick={() => setBinding(value => !value)}>员工身份绑定</button>}
     </div>
     {summary && <p role="status">{summary}</p>}{error && <p role="alert">{error}</p>}
+    {employee && obo?.authorized && confirmRevoke && <div role="group" aria-label="撤销本人授权">
+      <p>撤销后，使用这次授权取得的答复和台账摘录将无法再读取。其他成员的授权不受影响。</p>
+      <div className="knowledge-actions">
+        <button type="button" disabled={busy} onClick={() => setConfirmRevoke(false)}>保留授权</button>
+        <button type="button" disabled={busy} onClick={() => void revoke()}>确认撤销</button>
+      </div>
+    </div>}
     {employee && obo?.bound && !obo.authorized && <form className="knowledge-form" onSubmit={authorize}>
       <label>员工 OAuth 凭据<input type="password" name="token" autoComplete="off" required /></label>
       <button type="submit" disabled={busy}>授权当前员工</button>

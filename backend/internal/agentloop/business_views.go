@@ -118,7 +118,10 @@ func (a Activities) executeBusinessTool(ctx context.Context, ref ToolRef, task t
 
 func (a Activities) recordBusinessProvenance(ctx context.Context, tx pgx.Tx, ref ToolRef, data runData, provenance bizconnectors.QueryProvenance) error {
 	tag, err := tx.Exec(ctx, `insert into business_query_provenance(run_id,turn,position,view_id,view_revision,connector_revision,restricted_to_actor,provenance,obo_grant_id)
-	 select r.id,$2,$3,v.id,$5,$6,$8,$9,nullif($10,'')::uuid from runs r join projects p on p.id=r.project_id join semantic_data_views v on v.id=$4
+	 select r.id,$2,$3,v.id,$5,$6,$8,$9::jsonb || case when $10<>'' and $8 then
+     jsonb_build_object('excerpt',jsonb_build_object('turn',$2::integer,'position',$3::integer,
+        'actor',(select display_name from members where id=r.actor))) else '{}'::jsonb end,
+     nullif($10,'')::uuid from runs r join projects p on p.id=r.project_id join semantic_data_views v on v.id=$4
 	 where r.id=$1 and r.actor=$7 and business_view_readable(v.id,p.space_id,$7,$5,$6)
 	 and ($10='' or business_obo_grant_usable(v.connector_id,$7,nullif($10,'')::uuid))
 	 on conflict do nothing`, ref.RunID, ref.Turn, ref.Position, provenance.View, provenance.ViewRevision, provenance.SourceRevision, data.actor, provenance.ActorOnly, provenance, provenance.OBOGrant)

@@ -158,6 +158,20 @@ func TestEmployeeOAuthExchangeAndRowScope(t *testing.T) {
 	if _, err := s.QueryView(ctx, space, actors[1].ID, query); err != ErrUnavailable || readRequests.Load() != 3 {
 		t.Fatalf("department transfer retained the former grant: %v", err)
 	}
+	exec("update members set department_id=$2 where id=$1", actors[1].ID, department)
+	for range 2 {
+		w, r := request("DELETE", actors[1].ID, nil)
+		if err := s.revokeOBO(w, r, actors[1]); err != nil || w.Code != http.StatusNoContent {
+			t.Fatalf("revoke status %d: %v", w.Code, err)
+		}
+	}
+	var audits int
+	if err := db.QueryRow(ctx, "select count(*) from audit_events where actor=$1 and action='business.obo.revoke' and subject=$2", actors[1].ID, cID).Scan(&audits); err != nil || audits != 1 {
+		t.Fatalf("expected one revocation audit: %d %v", audits, err)
+	}
+	if _, err := s.QueryView(ctx, space, actors[1].ID, query); err != ErrUnavailable || readRequests.Load() != 3 {
+		t.Fatal("explicit revocation retained access")
+	}
 }
 
 func TestWarehouseRowAuthorizationBindsBothFields(t *testing.T) {

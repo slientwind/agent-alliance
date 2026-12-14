@@ -1250,6 +1250,7 @@ function createTaskFromPrompt(goal) {
     goal.split(/[，。！？\n]/)[0].slice(0, 32) || categories[type].out;
 
   if (isQuick) {
+    if (needsAuthorization(type)) return toast("请先到知识与资料的业务系统页授权当前员工。");
     const c = categories[type];
     const item = newTask(id, titleText, type, "quick", "2026-12-04", {
       kind: "quick",
@@ -1278,6 +1279,7 @@ function createTaskFromPrompt(goal) {
             "。" +
             c.advice +
             " 如需发起正式补货/比价并走团队审签，可直接点击上方或回复「升级为多人协作」。",
+          grant: connectorKey(type),
           citations: [{ label: c.other + " · 现行有效", catIndex: type }],
           provenance:
             "语义视图：" +
@@ -1371,8 +1373,14 @@ function handleConversationalMessage(t, text) {
       upgradeQuickToCollab(t);
       return;
     }
+    if (needsAuthorization(t.type)) {
+      pushThread(t, { kind: "system", text: "请先到知识与资料的业务系统页授权当前员工。" });
+      changed(t, "等待本人授权");
+      return;
+    }
     pushThread(t, {
       kind: "agent",
+      grant: connectorKey(t.type),
       actor: c.agents[0],
       lane: 0,
       text:

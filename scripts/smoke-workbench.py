@@ -12,14 +12,47 @@ import subprocess
 import tempfile
 import threading
 import time
+import urllib.parse
 import urllib.request
+import uuid
+import zipfile
 
 ROOT = Path(__file__).resolve().parents[1]
 HOST = "127.0.0.1"
 
 
 class Provider(http.server.BaseHTTPRequestHandler):
+    def reply(self, data):
+        body = json.dumps(data, ensure_ascii=False).encode()
+        self.send_response(200)
+        self.send_header("Content-Type", "application/json")
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+
+    def do_GET(self):
+        url = urllib.parse.urlsplit(self.path)
+        if (url.path != "/stock" or self.headers.get("Authorization") != "Bearer " + self.server.grant or
+                urllib.parse.parse_qs(url.query) != {"employee": ["E1"], "department": ["D1"]}):
+            self.send_error(403)
+            return
+        self.reply([{"employee": employee, "department": dept, "sku": sku, "available": qty, "safety": 80}
+                    for employee, dept, sku, qty in (("E1", "D1", "华东仓纸箱", 57),
+                                                     ("E2", "D1", "其他员工数据", 99),
+                                                     ("E1", "D2", "其他部门数据", 91))])
+
     def do_POST(self):
+        if self.path in ("/introspect", "/token"):
+            form = urllib.parse.parse_qs(self.rfile.read(int(self.headers["Content-Length"])).decode())
+            if form.get("token" if self.path == "/introspect" else "subject_token") != [self.server.subject]:
+                self.send_error(403)
+                return
+            if self.path == "/introspect":
+                self.reply({"active": True, "iss": self.server.issuer, "sub": "lin", "aud": ["team"],
+                            "exp": int(time.time()) + 900, "employee_no": "E1", "dept_id": "D1"})
+            else:
+                self.reply({"access_token": self.server.grant, "token_type": "Bearer", "expires_in": 600})
+            return
         if self.path != "/v1/chat/completions":
             self.send_error(404)
             return
@@ -44,6 +77,20 @@ class Provider(http.server.BaseHTTPRequestHandler):
             message = "初稿只在个人空间核对。"
             if "整理公开简报" in context:
                 message = "团队简报已按交付周期整理。"
+        if "查华东仓安全库存缺口" in context and any(
+                tool.get("function", {}).get("name") == "query_business_view" for tool in request.get("tools", [])):
+            if request["messages"][-1]["role"] != "tool":
+                args = {"viewId": self.server.view, "dimensions": ["sku", "available", "safety"]}
+                self.reply({"id": "view", "model": "fixture", "choices": [{"index": 0, "finish_reason": "tool_calls",
+                            "message": {"role": "assistant", "content": "", "tool_calls": [{"id": "inventory",
+                            "type": "function", "function": {"name": "query_business_view", "arguments": json.dumps(args)}}]}}],
+                            "usage": {"prompt_tokens": 60, "completion_tokens": 32, "total_tokens": 92}})
+                return
+            if ("华东仓纸箱" not in context or "其他员工数据" in context or "其他部门数据" in context
+                    or "57" not in context or "80" not in context):
+                message = "库存权限或数据校验未通过"
+            else:
+                message = "华东仓纸箱可用库存 57 件，安全库存 80 件，缺口 23 件。"
         prompt = request["messages"][0]["content"]
         if "选择一至六个原文" in prompt:
             message = json.dumps({"terms": ["到厂价", "含税", "报价回函"]}, ensure_ascii=False)
@@ -118,6 +165,13 @@ def stop(process):
 def main():
     with tempfile.TemporaryDirectory() as tmp, contextlib.ExitStack() as stack:
         folder = Path(tmp)
+        # Minimal packages match the Office upload contract in brandkit_test.go.
+        for suffix, part, root in [("docx", "word/document.xml", "document"),
+                                   ("pptx", "ppt/presentation.xml", "presentation"),
+                                   ("xlsx", "xl/workbook.xml", "workbook")]:
+            with zipfile.ZipFile(folder / ("test." + suffix), "w") as package:
+                package.writestr("[Content_Types].xml", '<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"/>')
+                package.writestr(part, "<" + root + "/>")
         for name in ("api", "worker"):
             subprocess.run(["go", "build", "-o", folder / name, "./cmd/" + name],
                            cwd=ROOT / "backend", check=True)
@@ -133,6 +187,10 @@ def main():
         threading.Thread(target=provider.serve_forever, daemon=True).start()
         stack.callback(provider.shutdown)
         model = f"{HOST}:{provider.server_port}"
+        provider.subject = secrets.token_hex(24)
+        provider.grant = secrets.token_hex(24)
+        provider.view = str(uuid.uuid4())
+        provider.issuer = "https://" + model
         password = secrets.token_hex(32)
 
         containers = {}
@@ -155,7 +213,7 @@ def main():
         env = dict(PATH=os.environ["PATH"], HOME=os.environ["HOME"], COOKIE_SECURE="false",
                    DATABASE_URL=f"postgres://postgres:{password}@{database}/postgres?sslmode=disable&jit=off",
                    API_ADDR=api, TEMPORAL_ADDR=temporal, AGENT_ALLOWED_HOSTS=f"{model},{HOST}:{retry_port}",
-                   PROVIDER_CA_FILE=str(crt), BOOTSTRAP_TOKEN=secrets.token_hex(32),
+                   BUSINESS_CA_FILE=str(crt), PROVIDER_CA_FILE=str(crt), BOOTSTRAP_TOKEN=secrets.token_hex(32),
                    RESOURCE_KEY=secrets.token_hex(32), WORKBENCH_TEST_PASSWORD=secrets.token_hex(24))
         api = "http://" + api
 
@@ -166,6 +224,12 @@ def main():
 
         wait_ready(api + "/api/instance", start([folder / "api"], folder, env))
         bootstrap(api, env, "https://" + model + "/v1")
+        # Seed an unresolved topic in the disposable team before browser acceptance.
+        subprocess.run(["docker", "exec", "-i", containers[5432], "psql", "-Xq", "-v", "ON_ERROR_STOP=1",
+                        "-U", "postgres"], check=True, text=True, input="""
+INSERT INTO kb_gap_clusters(space_id,topic_summary,terms,ask_count)
+SELECT id,'冬季冷链包装保温标准',ARRAY['冷链','包装'],6 FROM spaces WHERE kind='team';
+""")
         worker = start([folder / "worker"], folder, env)
         port = free_port()
         origin = f"http://{HOST}:{port}"
@@ -182,6 +246,7 @@ def main():
         subprocess.run(["node", "tests/team-workbench.mjs"], cwd=ROOT / "frontend", check=True,
                        env=dict(os.environ, SMOKE_ORIGIN=origin, WORKBENCH_TEST_DAG="1",
                                 WORKBENCH_FIXTURE_ENDPOINT="https://" + model + "/v1",
+                                WORKBENCH_TEST_VIEW=provider.view, WORKBENCH_TEST_SUBJECT=provider.subject,
                                 WORKBENCH_RETRY_PORT=str(retry_port), WORKBENCH_TEST_TLS=str(folder),
                                 WORKBENCH_TEST_WORKER="1", WORKBENCH_TEST_PASSWORD=env["WORKBENCH_TEST_PASSWORD"]))
         # Replay the authorization checks inside the disposable database only.

@@ -187,7 +187,7 @@
   <text x="716" y="594" class="t-card-h">ERP / CRM / 电商连接与业务语义层</text>
   <text x="716" y="618" class="t-card-b">金蝶/用友/SAP · CRM · 抖店/千牛/聚水潭</text>
   <text x="716" y="637" class="t-card-b">受控只读数仓视图（防裸猜表名算错口径）</text>
-  <text x="716" y="656" class="t-card-b">OBO 身份行权限透传（仅查本人名下数据）</text>
+  <text x="716" y="656" class="t-card-b">OBO 本人及部门行权限 · 摘录复核原授权</text>
   <text x="716" y="674" class="t-card-b">读 L0 秒达 · 写 L2 预览确认 + 幂等回执单号</text>
 
   <!-- Card 4.4: External Providers & External Agents -->

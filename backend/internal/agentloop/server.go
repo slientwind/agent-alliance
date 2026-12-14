@@ -27,6 +27,7 @@ type Server struct {
 }
 
 func (s Server) Routes(mux *http.ServeMux, auth identity.Server) {
+	mux.Handle("GET /api/answers/{id}/business-excerpts/{turn}/{position}", auth.Protect(false, s.businessExcerpt))
 	mux.Handle("GET /api/general-tiers", auth.Protect(false, s.tiers))
 	mux.Handle("POST /api/projects/{id}/general-runs", auth.Protect(false, s.start))
 	mux.Handle("POST /api/projects/{id}/general-runs/{run}/retry", auth.Protect(false, s.retryRun))

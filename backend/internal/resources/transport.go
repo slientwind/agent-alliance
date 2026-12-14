@@ -28,9 +28,11 @@ func (m Model) SubmissionWindows() (int, int) {
 	return int(execution / time.Second), defaultRemotePolicy().WindowSeconds
 }
 
-var providerClient = sync.OnceValues(func() (*http.Client, error) {
+// EnterpriseTransport retains host verification and adds only the specified
+// trust bundle. Model and business endpoints have independent trust stores.
+func EnterpriseTransport(filename string) (*http.Transport, error) {
 	tr := http.DefaultTransport.(*http.Transport).Clone()
-	if filename := os.Getenv("PROVIDER_CA_FILE"); filename != "" {
+	if filename != "" {
 		raw, err := os.ReadFile(filename)
 		if err != nil {
 			return nil, err
@@ -43,6 +45,14 @@ var providerClient = sync.OnceValues(func() (*http.Client, error) {
 			return nil, errors.New("invalid enterprise trust root")
 		}
 		tr.TLSClientConfig = &tls.Config{RootCAs: roots, MinVersion: tls.VersionTLS12}
+	}
+	return tr, nil
+}
+
+var providerClient = sync.OnceValues(func() (*http.Client, error) {
+	tr, err := EnterpriseTransport(os.Getenv("PROVIDER_CA_FILE"))
+	if err != nil {
+		return nil, err
 	}
 	return &http.Client{Transport: tr, Timeout: providerTimeout, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}, nil
 })

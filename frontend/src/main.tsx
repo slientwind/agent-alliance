@@ -1725,7 +1725,7 @@ function App() {
             {p && streamInterrupted && (
               <p role="status">实时连接中断，正在重新连接。工作仍会在后台运行。</p>
             )}
-            {p?.run && <Suspense fallback={null}>
+            {p?.run && p.run.activityReadable !== false && <Suspense fallback={null}>
               <ConversationActivity key={p.run.id} project={p.id} run={p.run.id} status={p.run.status} revision={activityRevision}
                 progress={thinking?.project === p.id && thinking.run === p.run.id && p.run.status === "running" ? thinking.text : undefined} />
             </Suspense>}

@@ -362,7 +362,7 @@ func (s Server) revokeOBO(w http.ResponseWriter, r *http.Request, actor identity
 		if err != nil || tag.RowsAffected() == 0 {
 			return err
 		}
-		return database.Audit(ctx, tx, actor.ID, "business.obo.revoke", id, nil)
+		return database.Audit(ctx, tx, actor.ID, "business.obo.revoke", id, map[string]string{"space": space})
 	})
 	if err != nil {
 		return err

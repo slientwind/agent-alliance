@@ -749,6 +749,9 @@ function activity(t) {
   );
 }
 
+const connectorKey = (index) => [db.space, db.role, index].join("/");
+const needsAuthorization = (index) => !!db.revoked?.[connectorKey(index)];
+
 function resourcesPage() {
   const kbList = visibleKnowledge();
   const connectors = [
@@ -762,7 +765,7 @@ function resourcesPage() {
     {
       name: "仓库库存与补货周期视图",
       desc: "实时查询华东/华西仓可用库存、安全水位与标准补货周期。",
-      perm: "采购协作组只读",
+      perm: "OBO 本人及当前部门行权限",
       gate: "读 L0 直达",
       tone: "blue",
     },
@@ -835,7 +838,9 @@ function resourcesPage() {
             '">' +
             esc(c.gate) +
             '</span></div><div>' +
-            button("conn-test:" + i, "测试行权限连通", "btn", "ShieldCheck") +
+            (needsAuthorization(i)
+              ? button("conn-authorize:" + i, "授权当前员工", "btn", "ShieldCheck")
+              : button("conn-test:" + i, "测试行权限连通", "btn", "ShieldCheck")) +
             "</div></article>",
         )
         .join("") +
@@ -1321,7 +1326,37 @@ function handle(act) {
       requestAnimationFrame(() => $("homeGoalText")?.focus());
       break;
     case "conn-test":
-      toast("连通测试通过 · 已校验 " + people[db.role] + " 的 OBO 行级只读权限");
+      if (needsAuthorization(b)) break;
+      modal("连通测试通过", "<p>已校验 " + esc(people[db.role]) + " 的 OBO 行级只读权限。</p>",
+        button("conn-revoke:" + b, "撤销本人授权", "btn") + button("close", "完成", "primary"));
+      break;
+    case "conn-revoke":
+      modal("撤销本人授权", "<p>撤销后，使用这次授权取得的答复和台账摘录将无法再读取。其他成员的授权不受影响。</p>",
+        button("close", "保留授权", "btn") + button("conn-confirm:" + b, "确认撤销", "primary"));
+      break;
+    case "conn-confirm":
+      db.revoked ??= {};
+      db.revoked[connectorKey(b)] = true;
+      for (const task of db.tasks) {
+        for (const message of task.thread || []) {
+          if (message.grant !== connectorKey(b)) continue;
+          message.text = "本人授权已撤销，无法读取原答复。";
+          delete message.provenance;
+          delete message.citations;
+          if (task.owner === db.role) delete task.quickSummary;
+        }
+      }
+      closeModal();
+      save();
+      render();
+      toast("已撤销本人授权");
+      break;
+    case "conn-authorize":
+      if (!needsAuthorization(b)) break;
+      delete db.revoked[connectorKey(b)];
+      save();
+      render();
+      toast("已模拟员工授权，可发起新查询");
       break;
     case "resetAsk":
       modal(
