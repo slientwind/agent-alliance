@@ -24,9 +24,9 @@ class Provider(http.server.BaseHTTPRequestHandler):
             self.send_error(404)
             return
         request = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
-        message = "禾森包装含税报价 260 元，交付日期为周五。"
+        message = "报价明细\n\n|供应商|含税到厂价|\n|---|---|\n|橙禾纸业|285|\n|禾森包装|265|"
         if "千件总价" in str(request["messages"]):
-            message = "禾森包装含税到厂价 260 元，千件总价 260000 元。"
+            message = "报价明细\n\n|供应商|含税到厂价|千件总价|\n|---|---|---|\n|禾森包装|260|260000|\n|橙禾纸业|285|285000|"
         body = json.dumps({
             "id": "fixture", "model": "fixture",
             "choices": [{"index": 0, "message": {"role": "assistant", "content": message},

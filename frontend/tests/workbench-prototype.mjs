@@ -160,7 +160,10 @@ try {
   await prefix("run-row-comment-save:");
   await page.selectOption("#version", "1");
   assert.equal(await action("sign").count(), 0);
+  assert.equal(await page.locator('[data-act^="run-row-comment:"]').count(), 0);
+  await page.getByText(/历史退回意见/).first().waitFor();
   await page.selectOption("#version", "2");
+  assert.ok(await page.locator('[data-act^="run-row-comment:"]').count());
   await go("task/039/output");
   await click("changes");
   await page.selectOption("#feedback [name=scope]", "upstream");

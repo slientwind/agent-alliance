@@ -817,7 +817,7 @@ function App() {
         const data = JSON.parse(event.data) as { run: string; text: string };
         if (data.run === liveView.run) setThinking({ ...data, project: id });
       });
-      live.addEventListener("comments.changed", () => { if (liveCurrent()) setCommentRevision(value => value + 1); });
+      live.addEventListener("comments.changed", () => { if (liveCurrent()) { setCommentRevision(value => value + 1); check(); } });
       live.addEventListener("presence.joined", event => {
         if (!liveCurrent()) return;
         const member = JSON.parse(event.data) as OnlineMember;
@@ -890,7 +890,7 @@ function App() {
         if (currentConnection()) setSourcesRevision(value => value + 1);
       });
       connection.addEventListener("comments.changed", () => {
-        if (currentConnection()) setCommentRevision(value => value + 1);
+        if (currentConnection()) { setCommentRevision(value => value + 1); check(); }
       });
       connection.addEventListener("access-ended", () => {
         if (!currentConnection()) return;
@@ -1718,7 +1718,10 @@ function App() {
                 threadRef={restoreThread}
                 sourcesRevision={sourcesRevision}
                 canvasArtifact={canvasArtifact?.id}
-                openArtifact={artifact => showCanvas(artifact)}
+                openArtifact={(artifact, version, comment) => {
+                  showCanvas(artifact, version);
+                  if (version && comment) setCanvasFocus({ version, comment });
+                }}
                 historyVisible={!!canvasArtifact && canvasVersion !== canvasArtifact.version}
                 openCitation={citation => { showCanvas(); setCitationTarget(citation); }}
                 mutationAnchor={mutationAnchor(route.hash)}

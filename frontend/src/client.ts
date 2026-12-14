@@ -608,6 +608,7 @@ export type Project = Summary & {
       dependsOn: number[];
     }[];
   };
+  recentComments?: { id: string; artifact: string; version: number; body: string; author: string }[];
   artifacts: Artifact[];
   feedbackOriginals: Record<string, string>;
   run: null | {

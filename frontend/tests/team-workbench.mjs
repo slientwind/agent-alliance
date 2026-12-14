@@ -374,6 +374,49 @@ try {
       console.log("checked real worker, revision v2, replay and stale version");
       await reviewPage.reload();
       const edition = reviewPage.getByLabel("成果版本");
+      const canvas = reviewPage.locator(".artifact-canvas");
+      await canvas.getByRole("button", { name: "对比 v1 正文差异" }).click();
+      const quote = canvas.getByRole("region", { name: "表格差异" });
+      await quote.getByRole("columnheader", { name: "千件总价 +新增" }).waitFor();
+      const row = quote.getByRole("row").filter({ hasText: "禾森包装" });
+      assert.deepEqual(await row.locator("ins").allTextContents(), ["260", "260000"]);
+      assert.equal(await row.locator("del").innerText(), "265");
+      await row.getByRole("button", { name: "批注 禾森包装" }).click();
+      const note = "已核对含税到厂价与千件总价公式，符合财务口径";
+      await canvas.getByLabel("禾森包装 · v2 批注").fill(note);
+      const commentsPath = task + "/artifacts/" + output.id + "/comments";
+      const posted = reviewPage.waitForResponse(
+        (r) => r.url().endsWith(commentsPath) && r.request().method() === "POST",
+      );
+      await canvas.getByRole("button", { name: "保存批注并同步到对话" }).click();
+      const resultNote = await posted;
+      assert.equal(resultNote.status(), 201);
+      const postData = resultNote.request().postDataJSON();
+      assert.deepEqual(postData.anchor, { kind: "paragraph", index: 2 });
+      const same = await reviewer.request.post(commentsPath, {
+        data: postData,
+        headers: { "Idempotency-Key": resultNote.request().headers()["idempotency-key"] },
+      });
+      assert.equal(same.status(), 200);
+      assert.equal(
+        (await reviewer.request.post(commentsPath, { data: { ...postData, expected_version: 1 } })).status(),
+        409,
+      );
+      await reviewPage.locator(".wb-thread-note").getByText(note, { exact: false }).waitFor();
+      await canvas.locator(".canvas-comments").getByText(note, { exact: false }).waitFor();
+      await page.locator(".wb-thread-note").getByText(note, { exact: false }).waitFor();
+      assert.equal((await state()).recentComments.length, 1);
+      assert.equal((await reader.request.get(commentsPath + "?version=2")).status(), 404);
+      await reviewPage.locator(".wb-thread-note").scrollIntoViewIfNeeded();
+      await quote.scrollIntoViewIfNeeded();
+      await capture(reviewPage, "comparison");
+      await reviewPage.setViewportSize({ width: 390, height: 844 });
+      await quote.waitFor();
+      assert.ok(await reviewPage.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+      await reviewPage.setViewportSize({ width: 1440, height: 900 });
+      await page.locator(".wb-thread-note button").click();
+      await page.locator(".canvas-comments article:focus").getByText(note, { exact: false }).waitFor();
+      await page.getByRole("button", { name: "关闭成果面板" }).click();
       await edition.selectOption("1");
       await reviewPage.reload();
       await reviewPage
@@ -382,7 +425,11 @@ try {
         .waitFor();
       assert.equal(await reviewPage.locator(".artifact-canvas [data-action=approve]").count(), 0);
       assert.equal(await reviewPage.getByRole("button", { name: "审核此版本" }).count(), 0);
-      await edition.selectOption("");
+      await canvas.getByText(/历史退回意见.*千件总价/).waitFor();
+      assert.equal(await canvas.getByRole("button", { name: /批注|发送评论|标记已解决/ }).count(), 0);
+      await canvas.getByRole("button", { name: "回到当前版本 v2" }).click();
+      await canvas.getByText(note, { exact: false }).waitFor();
+      console.log("checked cell differences, comment replay, shared feed, history and stale comment denial");
       await reviewPage.getByRole("button", { name: "关闭成果面板" }).click();
       const item = reviewPage
         .locator("article.card")
@@ -525,7 +572,7 @@ try {
     await editor
       .locator("input[type=file]")
       .setInputFiles({ name: "台账.md", mimeType: "text/markdown", buffer: Buffer.from(noteBody) });
-    await editor.locator("textarea").evaluate((e) => e.focus());
+    await editor.locator("textarea:enabled").waitFor();
     assert.equal(await editor.locator("textarea").inputValue(), noteBody);
     const stored = page.waitForResponse(
       (r) => r.request().method() === "POST" && new URL(r.url()).pathname === documents,

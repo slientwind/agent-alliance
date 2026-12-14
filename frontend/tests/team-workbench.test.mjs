@@ -2,13 +2,14 @@ import assert from "node:assert/strict";
 import { after, before, test } from "node:test";
 import { createServer } from "vite";
 
-let server, room, stats;
+let server, room, stats, diff;
 before(async () => {
   server = await createServer({
     configFile: false,
     optimizeDeps: { noDiscovery: true },
     server: { middlewareMode: true, ws: false },
   });
+  diff = (await server.ssrLoadModule("/src/table-changes.ts")).tableChanges;
   room = await server.ssrLoadModule("/src/room-actions.ts");
   stats = await server.ssrLoadModule("/src/team-metrics.ts");
 });
@@ -229,4 +230,36 @@ test("cache savings sum priced observations in micro-CNY and distinguish no pric
   assert.equal(stats.metrics([call]).savings, null);
   assert.equal(stats.metrics([{ ...call, savings: 0 }]).savings, 0);
   assert.equal(stats.metrics([{ ...call, savings: 1.25 }, call, { ...call, savings: 2.75 }]).savings, 0.000004);
+});
+
+test("table diff matches by header and unique key across reordered rows", () => {
+  const old = "|供应商|单价|\n|---|---|\n|乙|5|\n|甲|6|";
+  const next = "明细\r\n\r\n|供应商|总价|单价|\n|---|---:|---|\n|甲|40|4|\n|乙|50|5|";
+  const changed = diff(old, next);
+  assert.equal(changed.paragraph, 2);
+  assert.equal(changed.changed, 3);
+  assert.equal(changed.columns[1].from, -1);
+  assert.deepEqual(changed.rows[0].cells[2], { before: "6", after: "4" });
+  const removed = diff(next, old.replace("|甲|6|", "|丙|7|"));
+  assert.equal(removed.columns[2].to, -1);
+  assert.equal(removed.rows[2].key, "甲");
+  assert.equal(removed.rows[2].removed, true);
+  assert.equal(removed.rows[1].cells[1].before, undefined);
+});
+
+test("ambiguous keys, multiple tables, invalid widths and code use line comparison", () => {
+  const good = "|供应商|数量|\n|---|---|\n|甲|1|";
+  for (const other of [
+    good + "\n|甲|2|",
+    good + "\n|乙|",
+    good + "\n\n" + good,
+    good.replace("数量", "供应商"),
+    good.replace("供应商", "产品"),
+    good.replace("甲", "甲\\|乙"),
+    "```\n" + good + "\n```",
+    "普通段落",
+  ]) {
+    assert.equal(diff(other, good), undefined);
+    assert.equal(diff(good, other), undefined);
+  }
 });

@@ -57,7 +57,7 @@ type Props = {
   threadRef: (thread: HTMLDivElement | null) => void;
   sourcesRevision: number;
   canvasArtifact?: string;
-  openArtifact: (id: string) => void;
+  openArtifact: (id: string, version?: number, comment?: string) => void;
   openCitation: (item: KnowledgeCitation) => void;
   mutationAnchor: string;
   mayCaptureEvaluation: boolean;
@@ -285,6 +285,16 @@ export function Work({
             <GlossaryCorrection project={p.id} message={m.seq} />}
         </article>
       ))}
+      {sharedTask && p.recentComments?.map(note => {
+        const artifact = p.artifacts.find(item => item.id === note.artifact);
+        return artifact && <article key={note.id} className="bubble wb-thread-note">
+          <small>{note.author} · 行内批注</small>
+          <div>{note.body}</div>
+          <button type="button" onClick={() => openArtifact(note.artifact, note.version, note.id)}>
+            查看批注 · {artifact.name} v{note.version}
+          </button>
+        </article>;
+      })}
       {sharedTask && <CollaborationBoard key={"board/" + p.id + "/" + p.planVersion} project={p} user={user} sources={sources}
         openArtifact={openArtifact} mayReviewArtifact={mayReviewArtifact} mayDeliver={mayDeliver} showPeople={() => showOptions("people")} refresh={refresh} />}
       {p.run && (p.run.draftAvailable || drafts.length > 0) && ["queued", "running", "reconcile"].includes(p.run.status) && (

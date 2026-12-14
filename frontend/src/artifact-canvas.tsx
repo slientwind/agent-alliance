@@ -1,3 +1,4 @@
+import { tableChanges } from "./table-changes";
 import { changedLines } from "./room-actions";
 import { blocksApproval } from "./feedback";
 import { hasSourceReview } from "./source-impact";
@@ -51,6 +52,7 @@ export function ArtifactCanvas({
   selectVersion?: (version?: number) => void;
 }) {
   const title = useRef<HTMLHeadingElement>(null);
+  const [localComments, reloadComments] = useState(0);
   const [selection, setSelection] = useState<number | undefined>(initialVersion ?? focus?.version);
   const [focused, setFocused] = useState(focus);
   const [versions, setVersions] = useState<CanvasVersion[]>([]);
@@ -103,6 +105,7 @@ export function ArtifactCanvas({
   }
 
   const current = version === artifact.version;
+  const returns = artifact.feedback.filter(item => item.base === version && item.kind === "change" && item.body);
   return (
     <aside className="artifact-canvas" aria-labelledby="artifact-canvas-title" onKeyDown={event => {
       if (event.key === "Escape") close();
@@ -126,8 +129,14 @@ export function ArtifactCanvas({
       </label>
       {historyError && <p role="alert">{historyError}</p>}
       {current && version > 1 && !historyError &&
-        <VersionChanges key={version + "/" + project.revision} endpoint={endpoint} version={version} body={artifact.body} />}
-      {!current && <p>历史版本只读，切回当前版本后可办理审签。</p>}
+        <VersionChanges key={version + "/" + project.revision} endpoint={endpoint} version={version} body={artifact.body}
+          allowRows={!artifact.file} refresh={() => { reloadComments(value => value + 1); return refresh(); }} />}
+      {!current && <section>
+        <strong>v{version} · {returns.length ? "已退回（只读）" : "历史记录"}</strong>
+        <p>历史版本只读，切回当前版本后可办理审签。</p>
+        {returns.map(item => <p key={item.id}>历史退回意见 · {item.body}</p>)}
+        <button type="button" onClick={() => { setFocused(undefined); setSelection(undefined); selectVersion?.(); }}>回到当前版本 v{artifact.version}</button>
+      </section>}
       {current && project.stage === "review" && (project.canReviewContent ?? project.canReview) && !historyError &&
         (!artifact.approved || project.takeoverAssignment && artifact.needsTakeoverReview) &&
         !artifact.draftBlock && !hasSourceReview(artifact) && !artifact.feedback.some(blocksApproval) &&
@@ -135,7 +144,7 @@ export function ArtifactCanvas({
           expected_version: artifact.version, assignment: project.takeoverAssignment || undefined,
         }))}>审核通过 v{version}</button>}
       <CanvasEdition key={version} endpoint={endpoint} version={version}
-        current={current ? artifact : undefined} commentRevision={commentRevision} accessRevision={project.revision}
+        current={current ? artifact : undefined} commentRevision={commentRevision + localComments} accessRevision={project.revision}
         user={user.id} participants={project.participants ?? []} focused={focused?.version === version ? focused.comment : undefined}
         canModerate={project.canReview || user.id === project.owner}
         canAssign={project.stage === "review" || project.stage === "brief"}
@@ -273,7 +282,7 @@ function CanvasComments({
             comment.agentRun.status === "cancelled" ? "局部修改已取消" : "Agent 正在处理此处"
           )}</small>}
           {comment.resolvedAt && <small>已解决</small>}
-          {(canModerate || comment.author === user) && (
+          {canComment && (canModerate || comment.author === user) && (
             <button type="button" disabled={busy} onClick={() => void change(
               () => api(endpoint + "/comments/" + comment.id, "PATCH", { expected_revision: comment.revision, resolved: !comment.resolvedAt }),
               () => setNotice(comment.resolvedAt ? "评论已重新打开。" : "评论已解决。"),
@@ -353,7 +362,10 @@ function CanvasComments({
   );
 }
 
-function VersionChanges({ endpoint, version, body }: { endpoint: string; version: number; body: string }) {
+function VersionChanges({ endpoint, version, body, allowRows, refresh }: {
+  endpoint: string; version: number; body: string; allowRows: boolean; refresh: () => Promise<void>;
+}) {
+  const [diff, setDiff] = useState<ReturnType<typeof tableChanges>>();
   const [visible, show] = useState(false);
   const [rows, setRows] = useState<ReturnType<typeof changedLines>>();
   const [error, setError] = useState("");
@@ -364,14 +376,88 @@ function VersionChanges({ endpoint, version, body }: { endpoint: string; version
     void api<CanvasVersion[]>(endpoint + "/versions?version=" + (version - 1)).then(([previous]) => {
       if (!live) return;
       if (!previous || !previous.body || previous.version !== version - 1) setError("上一版正文不可用。");
-      else setRows(changedLines(previous.body, body));
+      else {
+        setRows(changedLines(previous.body, body));
+        setDiff(allowRows ? tableChanges(previous.body, body) : undefined);
+      }
     }).catch(e => { if (live) setError(e.message); });
     return () => { live = false; };
-  }, [visible, endpoint, version, body]);
+  }, [visible, endpoint, version, body, allowRows]);
   return <section>
     <button type="button" aria-pressed={visible} onClick={() => show(!visible)}>对比 v{version - 1} 正文差异</button>
     {visible && (error ? <p role="alert">{error}</p> : !rows ? <p>正在读取上一版…</p> : !rows.length ? <p>正文相同</p> :
-      rows.map(row => <div className="wb-diff" key={row.number}><small>第 {row.number} 行</small>
-        {row.before !== undefined && <del>{row.before}</del>}{row.after !== undefined && <ins>{row.after}</ins>}</div>))}
+      <>{diff && <TableReview diff={diff} endpoint={endpoint} version={version} refresh={refresh} />}
+      <details open={!diff}><summary>逐行对照</summary>
+      {rows.map(row => <div className="wb-diff" key={row.number}><small>第 {row.number} 行</small>
+        {row.before !== undefined && <del>{row.before}</del>}{row.after !== undefined && <ins>{row.after}</ins>}</div>)}</details></>)}
+  </section>;
+}
+
+function TableReview({ diff, endpoint, version, refresh }: {
+  diff: NonNullable<ReturnType<typeof tableChanges>>;
+  endpoint: string;
+  version: number;
+  refresh: () => Promise<void>;
+}) {
+  const [row, select] = useState("");
+  const [text, write] = useState("");
+  const [busy, wait] = useState(false);
+  const [error, fail] = useState("");
+  const [saved, mark] = useState("");
+  const submission = useRef<{body:string; key:string} | undefined>(undefined);
+  async function save() {
+    if (busy || !text.trim()) return;
+    const body = "【" + row + "】" + text.trim();
+    if (submission.current?.body !== body) submission.current = { body, key: crypto.randomUUID() };
+    wait(true);
+    fail("");
+    try {
+      await api(endpoint + "/comments", "POST", {
+        expected_version: version, anchor: { kind: "paragraph", index: diff.paragraph }, body,
+      }, { "Idempotency-Key": submission.current.key });
+      submission.current = undefined;
+      mark(row);
+      write("");
+      select("");
+      await refresh();
+    } catch (e) {
+      fail((e as Error).message);
+    } finally {
+      wait(false);
+    }
+  }
+  return <section className="wb-table-review">
+    <p>变更摘要 · {diff.changed} 个单元格有变化</p>
+    <div tabIndex={0} role="region" aria-label="表格差异">
+      <table>
+        <thead><tr>{diff.columns.map(c => <th key={c.name} scope="col" data-change={c.from < 0 || c.to < 0}>
+          {c.name}{c.from < 0 ? " +新增" : c.to < 0 ? " −移除" : ""}
+        </th>)}</tr></thead>
+        <tbody>{diff.rows.map(r => <tr key={r.key}>
+          {r.cells.map(({before,after},index) => {
+            const Cell = index ? "td" : "th";
+            return <Cell key={diff.columns[index].name} data-change={before !== after}>
+              {before === after ? after : <>
+                {before !== undefined && <del>{before || "空值"}</del>}
+                {after !== undefined && <ins>{after || "空值"}</ins>}
+              </>}
+              {!index && !r.removed && r.key.length <= 120 &&
+                <button type="button" aria-label={"批注 " + r.key} disabled={!!row}
+                  onClick={() => { select(r.key); fail(""); mark(""); }}>+ 批注</button>}
+            </Cell>;
+          })}
+        </tr>)}</tbody>
+      </table>
+    </div>
+    {row && <form onSubmit={event => { event.preventDefault(); void save(); }}>
+      <label>{row} · v{version} 批注
+        <textarea autoFocus required rows={3} disabled={busy} value={text} maxLength={4000 - row.length - 2}
+          onChange={e => write(e.target.value)} />
+      </label>
+      <button type="submit" disabled={busy || !text.trim()}>保存批注并同步到对话</button>
+      <button type="button" disabled={busy} onClick={() => { select(""); write(""); fail(""); }}>取消</button>
+    </form>}
+    {saved && <small role="status">{saved} 的批注已保存</small>}
+    {error && <p role="alert">{error}</p>}
   </section>;
 }

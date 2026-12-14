@@ -782,7 +782,8 @@ function canvasOutputBody(t, view) {
           "</th>",
       )
       .join("") +
-    "<th>批注</th></tr></thead><tbody>" +
+    (old ? "" : "<th>批注</th>") +
+    "</tr></thead><tbody>" +
     displayRows
       .map(
         (r, ri) =>
@@ -799,11 +800,14 @@ function canvasOutputBody(t, view) {
                 "</td>",
             )
             .join("") +
-          '<td><button type="button" class="row-comment-btn" data-act="run-row-comment:' +
-          v +
-          ":" +
-          encodeURIComponent(r[0]) +
-          '">+ 批注</button></td></tr>',
+          (old
+            ? ""
+            : '<td><button type="button" class="row-comment-btn" data-act="run-row-comment:' +
+              v +
+              ":" +
+              encodeURIComponent(r[0]) +
+              '">+ 批注</button></td>') +
+          "</tr>",
       )
       .join("") +
     "</tbody></table></div>" +
@@ -1745,6 +1749,11 @@ function sessionAction(act) {
     });
     v.draftText = "";
     changed(t, "已请 " + people[to] + " 答复问题（已写入对方待办）");
+    return;
+  }
+  if ((a === "run-row-comment" || a === "run-row-comment-save") &&
+      (Number(b) !== t.version || t.versions.some((item) => item.v === Number(b)))) {
+    toast("历史版本只读，请回到当前版本后添加批注");
     return;
   }
   if (a === "run-row-comment") {

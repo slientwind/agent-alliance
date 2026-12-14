@@ -310,6 +310,19 @@ func TestTaskCollaborationRolesAndRevocationPostgres(t *testing.T) {
 			t.Fatalf("unexpected comment: %s", created.Body)
 		}
 		waitForEvent("comments.changed")
+		detail := request(http.MethodGet, "", reviewer, nil, 200)
+		var feed struct {
+			RecentComments []struct {
+				ID, Artifact, Body string
+				Version            int
+			}
+		}
+		if err := json.Unmarshal(detail.Body.Bytes(), &feed); err != nil || len(feed.RecentComments) != 1 {
+			t.Fatalf("expected one visible comment: %v", err)
+		}
+		if entry := feed.RecentComments[0]; entry.ID != comment.ID || entry.Artifact != artifact || entry.Body != comment.Body || entry.Version != 1 {
+			t.Errorf("wrong comment in thread: %+v", entry)
+		}
 		request(http.MethodGet, path+"?version=1", reviewer, nil, 200)
 		request(http.MethodPatch, path+"/"+comment.ID, reviewer, map[string]any{"resolved": true, "expected_revision": 1}, 204)
 		waitForEvent("comments.changed")
@@ -323,11 +336,13 @@ func TestTaskCollaborationRolesAndRevocationPostgres(t *testing.T) {
 		exec("insert into artifact_versions(artifact_id,version,body,reason) values($1,2,'更新文本','修订')", artifact)
 		exec("update artifacts set current_version=2 where id=$1", artifact)
 		request(http.MethodPost, path, nominee, payload, 409)
+		request(http.MethodPatch, path+"/"+comment.ID, nominee, map[string]any{"resolved": false, "expected_revision": 2}, 409)
 		latest := request(http.MethodGet, path+"?version=2", nominee, nil, 200)
 		if !strings.Contains(latest.Body.String(), `"comments":[]`) {
 			t.Fatalf("new version inherited old anchors: %s", latest.Body)
 		}
 		revoke(nominee, owner, revision(), 204)
+		request(http.MethodGet, "", nominee, nil, 404)
 		request(http.MethodGet, path+"?version=1", nominee, nil, 404)
 		request(http.MethodPatch, path+"/"+comment.ID, nominee, map[string]any{"resolved": false, "expected_revision": 2}, 404)
 	})

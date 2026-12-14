@@ -834,3 +834,51 @@
 .command-agent button + button {
   margin-left: 8px;
 }
+
+.wb-table-review,
+.wb-table-review > div {
+  min-width: 0;
+  max-width: 100%;
+  overflow-wrap: anywhere;
+}
+.wb-table-review > div {
+  overflow-x: auto;
+}
+.wb-table-review table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 13px;
+}
+.wb-table-review :is(th, td) {
+  padding: 8px;
+  text-align: left;
+  min-width: 5.5em;
+  border-bottom: 1px solid var(--line);
+  font-variant-numeric: tabular-nums;
+}
+.wb-table-review p,
+.wb-table-review [data-change="true"] {
+  background: var(--brand-soft);
+  color: var(--brand);
+}
+.wb-table-review p {
+  border-radius: 8px;
+  padding: 9px 12px;
+}
+.wb-table-review del {
+  color: var(--danger);
+  display: block;
+}
+.wb-table-review th button {
+  display: block;
+  padding: 3px 5px;
+  margin-top: 5px;
+  font-size: 12px;
+}
+.wb-table-review textarea {
+  width: 100%;
+}
+.wb-thread-note div {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
