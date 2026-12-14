@@ -91,6 +91,10 @@ try {
     page.getByRole("button", { name: "设为空间默认" }).click(),
   ]);
   assert.deepEqual(changes.get(root + "/templates/template/settings"), { active: true, default: true, expectedVersion: 3 });
+  await library.click();
+  await page.getByRole("button", { name: "发起补齐对话" }).click();
+  await page.waitForURL("**/chat");
+  assert.match(await page.getByLabel("消息", { exact: true }).inputValue(), /整理《周转天数》初稿/);
   assert.deepEqual(errors, []);
 } finally {
   await browser.close();

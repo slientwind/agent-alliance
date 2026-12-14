@@ -8,23 +8,23 @@
 
 **尚未达到 32 条全量通过。** 下表按实际证据标注。联调指对应操作走过正式前后端，组件指使用浏览器夹具或数据库专项测试，原型指仅验证浏览器演示状态。部分代表仍有未覆盖的断言。任意一行均不代表对线上模型、第三方系统或全部浏览器的保证。
 
-[桌面首页](uiux/previews/application/home-1440.jpg) · [手机首页](uiux/previews/application/home-390.jpg) · [分工方案](uiux/previews/application/plan-dark.jpg) · [步骤画布](uiux/previews/application/step-dark.jpg) · [团队总览](uiux/previews/application/team-dark.jpg)
+[桌面首页](uiux/previews/application/home-1440.jpg) · [手机首页](uiux/previews/application/home-390.jpg) · [分工方案](uiux/previews/application/plan-dark.jpg) · [步骤画布](uiux/previews/application/step-dark.jpg) · [微调分工](uiux/previews/application/roles-dark.jpg) · [知识资料](uiux/previews/application/knowledge-dark.jpg) · [跨域搜索](uiux/previews/application/search-dark.jpg) · [用量与预算](uiux/previews/application/usage-dark.jpg) · [团队总览](uiux/previews/application/team-dark.jpg)
 
 ## 逐项记录
 
 | 用例 | 页面与动作 | 本轮结论与边界 |
 | --- | --- | --- |
 | E2E-01 | 首页 | 联调。团队最近任务、按空间读取的待办、七天摘要及主输入框已显示。原型遍历未静默请求外网。 |
-| E2E-02 | 快捷起步 | 部分。原型拦截空提交，正式应用实点单步和多人芯片。未逐一断言所有筛选计数。 |
-| E2E-03 | 空间切换 | 联调与组件。个人、团队切换和会话范围已走查，跨成员不可见项目返回 404。 |
-| E2E-04 | 全局搜索 | 部分。快捷键、任务命中、关闭可用。跨对话、Agent、知识的同词命中与逐一跳转尚未用真实知识索引联验。 |
+| E2E-02 | 快捷起步 | 联调。三枚芯片分别填入目标。执行中、待审签、已交付、全部在原型为 2、2、1、5，在联调样本为 0、0、1、2。原型另验空提交拦截。 |
+| E2E-03 | 空间切换 | 联调。许禾切换空间前后列表互斥。团队管理员读取个人草稿、下载个人原文或向该个人空间提交资料均返回 404，列表无个人资料。本人可下载。 |
+| E2E-04 | 全局搜索 | 联调。用「库存」同时命中三类结果，打开 Agent 版本详情后返回，跳转到新入库的台账与目标对话。Esc 关闭并恢复焦点。 |
 | E2E-05 | 即时查询 | 部分。正式应用可创建即时对话。真实库存查询、引用与行权限需配置数据源和通用模型。 |
 | E2E-06 | 追问与移交 | 原型已追问并切入团队。正式应用沿用个人成果选取与发布流程，未验证整段对话移交。 |
 | E2E-07 | 升级协作 | 联调。按钮升级保留原项目 ID，刷新后显示分工。文字入口支持独立升级指令，复合邀请需手动核对。 |
 | E2E-08 | 改依赖 | 联调。正式应用生成三步，改为接力再改回汇总，校验 v2、v3 的父步骤。已指定协调人等复杂情形先进入编辑。 |
-| E2E-09 | 改职责与挂载 | 部分。单条协调人指令有单测。复合改审核人、工具和 Skill 自动挂载仅原型演示，正式权限与能力仍须分别核对。 |
-| E2E-10 | 微调分工 | 部分。原型日期修改后刷新保留。正式应用复用计划编辑器和步骤分工表单，未完成所有控件逐像素比对。 |
-| E2E-11 | 非发起人 | 部分。原型切换后无启动按钮。正式应用测试未获邀者和非发起人指令边界，未覆盖全部已邀角色伪造请求。 |
+| E2E-09 | 改职责与挂载 | 部分。正式应用与原型分别核对补件人和内容审核人，验证换人、还原、无效成员与终审不变。正式接口另验旧修订拒绝、非目标步骤不变、审核权实时更新和执行后拒绝改审核人。挂载工具与 Skill 仍仅原型演示。 |
+| E2E-10 | 微调分工 | 部分。原型校验 8 个下拉与日期控件等高、日期和挂载勾选刷新保留。正式应用核验微调区的补件人、审核人和日期控件均为 34 px，保存后刷新恢复。步骤和依赖仍由方案编辑器调整。 |
+| E2E-11 | 非发起人 | 联调。许禾和陈序分别以独立身份核对草案无微调和启动入口，发消息只新增建议和回执，方案及状态不变。两人直接请求改职责、保存方案与启动均返回 403，未获邀者读取返回 404。 |
 | E2E-12 | 启动执行 | 联调。发起人勾选调用授权后启动，三步均产生成果。对话页已修复顶栏文字挤压。 |
 | E2E-13 | 分支隔离 | 组件和数据库。运行时覆盖等待分支释放执行槽、兄弟分支推进和依赖唤醒。浏览器中的真实三步采用无缺件样本。 |
 | E2E-14 | 步骤画布 | 联调。点击节点，刷新仍在方案 v3 的第 1 步。原型也验证直接进入步骤画布。 |
@@ -41,18 +41,18 @@
 | E2E-25 | 归档和 ERP | 部分。正式归档同一版两次显示已归档。原型验证预览和确认后刷新无重复写入口。未向真实 ERP 发单，交付回执与 ERP 业务映射待接入。 |
 | E2E-26 | 沉淀 Agent | 部分。正式应用创建助手草稿，重放打开同一草稿。原型验证非管理员不可准入和许可勾选。团队逐版准入至分工可选待联调。 |
 | E2E-27 | 三类目录 | 部分。正式目录的可用、在线发现与记录页签已遍历。当前复用企业目录和个人绑定，未完成独立团队逐版审批与上游故障联验。 |
-| E2E-28 | 知识与资料 | 部分。三页签、键盘与归档入口有覆盖。实际 ERP 行权限、知识缺口补齐和全套模板流程未连通验证。 |
-| E2E-29 | 用量与质量 | 部分。七天摘要、三十天筛选恢复、缓存口径与热力格已验证。采纳率、知识命中、DLP 统计及跨月真实账单核对仍待补齐。 |
-| E2E-30 | 配置与授权 | 联调与数据库。普通成员写入被拒绝，同修订并发保存分别返回 204 和 409。已测负责人指定与撤权、网关候选和额度。实际供应商故障切换待验。 |
+| E2E-28 | 知识与资料 | 部分。正式应用验证文本填入、原文下载、越权拒绝、同键重放与冲突。组件验证缺口带入草稿、指派、冲突处理、连接器、术语和模板。尚未对真实 ERP 行权限和模板生成全流程做联验。 |
+| E2E-29 | 用量与质量 | 联调与数据库。共享周期、模型和 Agent 条件，逐项清除，核对已签收版本、缓存节省、热力格与请求明细。数据库另验同一时刻多笔请求、检索命中与未命中、DLP 阻断与脱敏区分。尚未核对跨月真实账单。 |
+| E2E-30 | 配置与授权 | 联调与数据库。企业管理员指定团队负责人，主备相同被拦截，保存两款测试模型及 85,000 Token 上限，刷新恢复。负责人授权后撤权，入口消失且写入返回 403。同修订并发保存返回 204 与 409。实际供应商故障切换待验。 |
 | E2E-31 | 主题与键盘 | 联调。跨标签同步且保留草稿，快捷键与窄屏抽屉有回归。未执行完整辅助技术审计。 |
 | E2E-32 | 响应式 | 联调。正式应用 14 个路由 × 4 种宽度，原型 16 个路由 × 3 种宽度。脚本检查页面横向溢出和控制台错误，对话关键节点另测。未逐个比对所有弹窗。 |
 
 ## 复跑与环境
 
-1. 准备 Go、Docker、Python 3、OpenSSL、Node.js、前端锁定依赖和 Playwright Chromium。仓库根目录运行 `python3 scripts/smoke-workbench.py`。脚本创建临时 pgvector 和 Temporal 容器，启动本地模型、API、Worker 和 Vite，发布三个测试 Agent，执行[四账号浏览器脚本](../frontend/tests/team-workbench.mjs)，结束后清理。设置 `WORKBENCH_PREVIEWS` 为绝对目录可保存上述五张实屏。
+1. 准备 Go、Docker、Python 3、OpenSSL、Node.js、前端锁定依赖和 Playwright Chromium。仓库根目录运行 `python3 scripts/smoke-workbench.py`。脚本创建临时 pgvector 和 Temporal 容器，启动本地模型、API、Worker 和 Vite，发布四个测试 Agent，执行[四账号浏览器脚本](../frontend/tests/team-workbench.mjs)，结束后清理。设置 `WORKBENCH_PREVIEWS` 为绝对目录可保存上述九张实屏。
 2. 按[仓库指南](../AGENTS.md)在 8417 端口启动原型，运行 `node frontend/tests/workbench-prototype.mjs`。不需要生产账号。该脚本操作同一浏览器内的演示身份。
 3. 正式应用分别在 1440×900、1024×768、768×900、390×844 检查首页、协作对话、待办、三类目录、知识、团队五页、账号和企业后台。原型使用 1440、1024 和 390 宽度，另含任务四个视图。录入内容均为测试样例。
-4. 执行 `npm --prefix frontend test`、`npm --prefix frontend run build` 和 `cd backend && go test ./...`。迁移对照单独设置 `ALLIANCE_MIGRATION_TEST_DATABASE`。在另一空白 pgvector 测试库设置 `ALLIANCE_LOOKUP_TEST_DATABASE`，运行 `go test -p 1 -count=1 ./internal/projects ./internal/identity ./internal/spaces ./internal/llmgateway ./internal/knowledgesync ./internal/runtime`。数据库名以 `alliance_lookup_test` 开头。
+4. 执行 `npm --prefix frontend test`、`npm --prefix frontend run build` 和 `cd backend && go test ./...`。迁移对照单独设置 `ALLIANCE_MIGRATION_TEST_DATABASE`。在另一空白 pgvector 测试库设置 `ALLIANCE_LOOKUP_TEST_DATABASE`，运行 `go test -p 1 -count=1 ./internal/agentloop ./internal/monitor ./internal/projects ./internal/identity ./internal/spaces ./internal/llmgateway ./internal/knowledgesync ./internal/runtime`。数据库名以 `alliance_lookup_test` 开头。
 5. 使用开发服务器执行 `frontend/tests/` 下的 `space-switcher.mjs`、`vnext-navigation.mjs`、`conversation-team.mjs`、`knowledge-workbench.mjs` 和 `coordination-board.mjs`。将 `SMOKE_ORIGIN` 指向开发服务器，`VISUAL_EVIDENCE` 指向临时截图目录。
 
-复用已有数据的测试库曾出现等待信号冲突和超时，最终使用独立空库串行复验。并行构建时原型静态资源出现过连接重置，单独复跑检查通过。前端有大于 500 kB 的构建包提示。未运行历史 TC-001 至 TC-080 全套、生产服务或实际外部写回。
+复用已有数据的测试库曾出现等待信号冲突和超时，最终使用独立空库串行复验。并行构建时原型静态资源出现过连接重置，单独复跑检查通过。四个组件脚本曾在首屏超时，开发服务器就绪后单独复跑通过。联调脚本使用临时 Vite 缓存。前端有大于 500 kB 的构建包提示。未运行历史 TC-001 至 TC-080 全套、生产服务或实际外部写回。

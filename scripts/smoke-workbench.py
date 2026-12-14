@@ -72,8 +72,9 @@ def bootstrap(api, env, endpoint):
          token=env["BOOTSTRAP_TOKEN"], password=env["WORKBENCH_TEST_PASSWORD"])
     model = post("resources", name="本地文本模型", endpoint=endpoint, model="fixture",
                  estimate="0.2", key=secrets.token_hex(16))
-    for name in ("报价助手", "交期助手", "汇总助手"):
-        agent = post("agents", name=name, instructions="冬季包材供应商比价，请核对原文",
+    for name in ("报价助手", "交期助手", "汇总助手", "库存助手"):
+        instructions = "查华东仓安全库存缺口" if name == "库存助手" else "冬季包材供应商比价，请核对原文"
+        agent = post("agents", name=name, instructions=instructions,
                      resource=model["id"], resourceRevision=1)
         base = "agents/" + agent["id"]
         trial = post(base + "/validate", revision=1, input="核对报价", expected="禾森包装", authorizeOneCall=True)
@@ -141,17 +142,18 @@ def main():
         port = free_port()
         origin = f"http://{HOST}:{port}"
         vite = """import {createServer} from "vite";
-        const server = await createServer({configFile:false,server:{
+        const server = await createServer({configFile:false, cacheDir:process.env.WORKBENCH_CACHE,server:{
           host:"127.0.0.1",port:Number(process.env.PORT),strictPort:true,proxy:{"/api":process.env.API}
         }});
         await server.listen();"""
         web = start(["node", "--input-type=module", "-e", vite], ROOT / "frontend",
-                    dict(os.environ, PORT=str(port), API=api))
+                    dict(os.environ, PORT=str(port), API=api, WORKBENCH_CACHE=str(folder / "vite-cache")))
         wait_ready(origin + "/api/instance", web)
         if worker.poll() is not None:
             raise RuntimeError("Worker stopped")
         subprocess.run(["node", "tests/team-workbench.mjs"], cwd=ROOT / "frontend", check=True,
                        env=dict(os.environ, SMOKE_ORIGIN=origin, WORKBENCH_TEST_DAG="1",
+                                WORKBENCH_FIXTURE_ENDPOINT="https://" + model + "/v1",
                                 WORKBENCH_TEST_WORKER="1", WORKBENCH_TEST_PASSWORD=env["WORKBENCH_TEST_PASSWORD"]))
 
 

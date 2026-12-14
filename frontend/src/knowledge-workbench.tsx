@@ -14,9 +14,9 @@ const tabs = [
 ] as const;
 type Tab = typeof tabs[number]["key"];
 
-export type KnowledgeScope = { space: SpaceOption; commons?: SpaceOption };
+export type KnowledgeScope = { space: SpaceOption; commons?: SpaceOption; startGap?: (topic: string) => void };
 
-export function KnowledgeWorkbench({ space, commons }: { space?: SpaceOption; commons?: SpaceOption }) {
+export function KnowledgeWorkbench({ space, commons, startGap }: Partial<KnowledgeScope>) {
   const [params, setParams] = useSearchParams();
   const tab = tabs.find(item => item.key === params.get("tab"))?.key ?? "library";
   const select = (key: Tab) => setParams({ tab: key });
@@ -34,7 +34,7 @@ export function KnowledgeWorkbench({ space, commons }: { space?: SpaceOption; co
     document.getElementById("knowledge-tab-" + tabs[next].key)?.focus();
   }
   if (!space) return <p>请在侧栏选择个人空间或团队空间。</p>;
-  const props = { space, commons };
+  const props = { space, commons, startGap };
   return <div className="knowledge-workbench">
     <div className="knowledge-scope"><strong>{space.kind === "personal" ? "个人空间" : space.name}</strong>
       {commons && commons.id !== space.id && <span>已继承全企公共底座</span>}</div>

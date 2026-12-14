@@ -1399,26 +1399,34 @@ function handleConversationalMessage(t, text) {
       return;
     }
     const updates = [];
+    if (/^(?:请)?(?:把|将)?(?:补件人|协调人|(?:内容)?审核人)改/.test(text)) {
+      const roles = new Map();
+      for (const clause of text.replace(/[。！!]$/, "").split(/\s*[,，]\s*/)) {
+        const match = /^(?:请)?(?:把|将)?(补件人|协调人|(?:内容)?审核人)改(?:为|成|回)(.+)$/.exec(clause);
+        const key = match?.[1].includes("审核") ? "reviewer" : "supplier";
+        const idx = match ? people.indexOf(match[2]) : -1;
+        if (idx < 0 || roles.has(key)) {
+          pushThread(t, {
+            kind: "coordinator",
+            actor: "协调者",
+            text: "未更改分工，请核对两项职责与成员姓名，或打开微调分工选择。",
+          });
+          changed(t, "保留当前分工");
+          return;
+        }
+        roles.set(key, idx);
+      }
+      roles.forEach((idx, key) => {
+        t[key] = idx;
+        updates.push((key === "supplier" ? "补件人" : "内容审核人") + "已调整为 " + people[idx]);
+      });
+    }
     if (/依次|接力|串行/.test(text)) {
       t.mode = 1;
       updates.push("依赖方式已改为「依次接力」");
     } else if (/并行|分头|汇总/.test(text)) {
       t.mode = 0;
       updates.push("依赖方式已改为「分头处理后汇总」");
-    }
-    if (/补件/.test(text)) {
-      const idx = people.findIndex((p) => text.includes(p));
-      if (idx >= 0) {
-        t.supplier = idx;
-        updates.push("补件人已调整为 " + people[idx]);
-      }
-    }
-    if (/审核/.test(text)) {
-      const idx = people.findIndex((p) => text.includes(p));
-      if (idx >= 0) {
-        t.reviewer = idx;
-        updates.push("内容审核人已调整为 " + people[idx]);
-      }
     }
     if (/挂载|报价单解析|到厂价|库存只读|月报复核/.test(text)) {
       const allAssets = [...enabledAssets("tools"), ...enabledAssets("skills")];

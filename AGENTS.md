@@ -42,7 +42,7 @@
 | --- | --- |
 | 本地开发 | 首次运行 `npm ci --prefix frontend`。执行 `make infra` 后，分终端运行 `make api`、`make worker`、`make web`。按需启动 `make tools`、`make preview`、`make retrieval` |
 | 后端 | 对修改的 Go 文件执行 `gofmt`，在 `backend/` 中运行 `go test ./...`。数据库迁移对照测试使用独立空白 pgvector 测试库，见 `ALLIANCE_MIGRATION_TEST_DATABASE` |
-| 前端 | `npm --prefix frontend run build` 和 `npm --prefix frontend test`。浏览器交互另行走查，多人权限用独立身份上下文验证 |
+| 前端 | `npm --prefix frontend run build` 和 `npm --prefix frontend test`。浏览器交互另行走查，多人权限用独立身份上下文验证。团队工作台联调运行 `python3 scripts/smoke-workbench.py`，环境、覆盖范围与实屏见[逐屏验收记录](docs/26-workbench-acceptance.md) |
 | 服务与集成 | 在对应 Python 环境中运行受影响的 `connectors/`、`preview/`、`retrieval/` 或 `sandbox/` 测试。跨服务流程按需运行 `make smoke`，预先准备 Docker Compose、`soffice` 和 `pdftotext` |
 | 方案与原型 | 检查相对链接、术语、状态和四方联动结果。原型改动用浏览器从实际入口完成关键操作，按 [WB 走查用例](docs/23-vnext-browser-test-plan.md#团队工作台原型走查)与 [对话驱动 E2E Case](docs/25-conversational-e2e-test-cases.md)检查刷新恢复、异常反馈、控制台错误与布局溢出。界面发生可见变化时同步受影响的实屏预览 |
 

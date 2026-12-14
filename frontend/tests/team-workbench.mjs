@@ -91,7 +91,10 @@ try {
   await sibling.locator('html[data-theme="dark"]').waitFor();
   assert.equal(await page.getByLabel("消息", { exact: true }).inputValue(), "保留草稿");
   await sibling.close();
+  await page.getByRole("button", { name: /经营复盘/ }).click();
+  assert.match(await page.getByLabel("消息", { exact: true }).inputValue(), /经营复盘/);
   await page.getByRole("button", { name: /单步直出/ }).click();
+  assert.match(await page.getByLabel("消息", { exact: true }).inputValue(), /安全库存/);
   await page.getByRole("button", { name: "发送消息" }).click();
   await page.waitForURL(/\/chat\/.+/);
   const url = page.url();
@@ -122,7 +125,12 @@ try {
       const box = page.getByLabel("消息", { exact: true });
       await box.fill(text);
       await page.getByRole("button", { name: "发送消息" }).click();
-      await page.waitForFunction(() => !document.querySelector('[aria-label="消息"]')?.value);
+      await page
+        .waitForFunction(() => !document.querySelector('[aria-label="消息"]')?.value)
+        .catch(async (e) => {
+          console.error("指令未提交", text, await page.getByRole("alert").allTextContents());
+          throw e;
+        });
     };
     await message("改为依次接力");
     await page.getByRole("heading", { name: /分工方案草案.*依次接力/ }).waitFor();
@@ -130,13 +138,133 @@ try {
     await message("改为分头汇总");
     await page.getByRole("heading", { name: /分工方案草案.*分头汇总/ }).waitFor();
     assert.deepEqual((await state()).plan.nodes[2].dependsOn, [1, 2]);
+    const initial = await state();
+    assert.deepEqual(
+      initial.plan.nodes.map((n) => n.name),
+      ["报价助手", "交期助手", "汇总助手"],
+    );
+    const idOf = (name) => initial.participants.find((m) => m.name === name).id;
+    const assign = task + "/steps/assign";
+    const payload = {
+      step: 1,
+      expected: initial.revision,
+      planVersion: initial.planVersion,
+      assignee: initial.owner,
+      contentReviewer: idOf("许禾"),
+    };
+    const outsider = (await (await reader.request.get("/api/me")).json()).id;
+    for (const invalid of [{ contentReviewer: outsider }, { assignee: outsider }]) {
+      assert.equal((await admin.request.post(assign, { data: { ...payload, ...invalid } })).status(), 422);
+    }
+    assert.equal((await state()).revision, initial.revision);
+    const chips = page.locator(".coord-roles");
+    await message("把补件人改成林岚，审核人改成许禾");
+    await chips.locator("span").filter({ hasText: "内容审核 许禾" }).waitFor();
+    const changed = await state();
+    assert.equal(changed.revision, initial.revision + 1);
+    assert.equal(changed.reviewer, initial.reviewer);
+    assert.equal(changed.stepCoordinators[0].member, initial.owner);
+    assert.deepEqual(
+      changed.stepCoordinators.slice(1).map((c) => c.member),
+      initial.stepCoordinators.slice(1).map((c) => c.member),
+    );
+    assert.equal((await (await reviewer.request.get(task)).json()).canReviewContent, false);
+    assert.equal((await (await helper.request.get(task)).json()).canReviewContent, true);
+    assert.equal((await admin.request.post(assign, { data: payload })).status(), 409);
+    assert.equal(
+      (
+        await admin.request.post(assign, { data: { ...payload, expected: changed.revision, planVersion: 2 } })
+      ).status(),
+      409,
+    );
+    await message("把补件人改回许禾，审核人改回陈序");
+    await chips.getByText("陈序", { exact: true }).waitFor();
+    assert.equal((await state()).stepCoordinators[0].member, idOf("许禾"));
+    assert.equal((await (await reviewer.request.get(task)).json()).canReviewContent, true);
+    assert.equal((await (await helper.request.get(task)).json()).canReviewContent, false);
+    const tweak = page.getByRole("button", { name: "微调分工", exact: true });
+    await tweak.click();
+    const quick = page.locator(".coord-tweak");
+    const heights = await quick
+      .locator("input,select")
+      .evaluateAll((els) => els.map((e) => e.getBoundingClientRect().height));
+    assert.deepEqual(heights, [34, 34, 34]);
+    await quick.locator("input[type=date]").fill("2026-12-06");
+    await quick.getByRole("button", { name: "保存职责" }).click();
+    await quick.waitFor({ state: "hidden" });
+    await page.reload();
+    await chips.getByText("2026-12-06").waitFor();
+    await tweak.click();
+    assert.equal(await quick.locator("input[type=date]").inputValue(), "2026-12-06");
+    assert.equal(await quick.locator("[name=assignee]").inputValue(), idOf("许禾"));
+    assert.equal(await quick.locator("[name=contentReviewer]").inputValue(), idOf("陈序"));
+    await page.getByRole("button", { name: "收起微调" }).click();
+    for (const actor of [helper, reviewer]) {
+      const current = await state();
+      assert.equal(
+        (await actor.request.post(assign, { data: { ...payload, expected: current.revision } })).status(),
+        403,
+      );
+      assert.equal(
+        (
+          await actor.request.post(task + "/plan", {
+            data: {
+              expected: current.revision,
+              brief: "改为依次接力",
+              agents: current.plan.nodes.map((n) => n.agent),
+            },
+          })
+        ).status(),
+        403,
+      );
+      assert.equal(
+        (
+          await actor.request.post(task + "/runs", {
+            data: { expected: current.revision, authorizeCalls: 3 },
+            headers: { "Idempotency-Key": crypto.randomUUID() },
+          })
+        ).status(),
+        403,
+      );
+      const guest = await open(actor);
+      await guest.goto(page.url());
+      await guest
+        .getByText(/仅发起人可调整/)
+        .first()
+        .waitFor();
+      assert.equal(await guest.locator("#authorize-plan, #coordination-plan, .coord-tweak").count(), 0);
+      assert.equal(await guest.getByRole("button", { name: "微调分工" }).count(), 0);
+      await guest.getByLabel("消息", { exact: true }).fill("改为依次接力并确认启动");
+      await guest.getByRole("button", { name: "发送消息" }).click();
+      await guest
+        .locator("article")
+        .filter({ hasText: "已记录分工建议" })
+        .nth(actor === helper ? 0 : 1)
+        .waitFor();
+      const suggested = await state();
+      assert.equal(suggested.stage, "plan");
+      assert.deepEqual(suggested.plan.nodes, current.plan.nodes);
+      assert.equal(suggested.revision, current.revision + 1);
+      assert.equal(suggested.messages.at(-2).body, "改为依次接力并确认启动");
+      await guest.close();
+    }
+    await page.reload();
+    await chips.getByText("2026-12-06").waitFor();
+    console.log("checked draft role exchange, deadlines, stale writes and invited member suggestions");
     const bar = page.locator(".conversation-bar");
     assert.ok(
       await bar.evaluate((e) =>
         Array.from(e.querySelectorAll("button")).every((b) => b.scrollHeight <= b.clientHeight + 1),
       ),
     );
+    await page
+      .locator(".coordination")
+      .evaluate((el) => el.scrollIntoView({ block: "center", behavior: "instant" }));
     await capture(page, "plan-dark");
+    await tweak.click();
+    await quick.evaluate((el) => el.scrollIntoView({ block: "center", behavior: "instant" }));
+    await capture(page, "roles-dark");
+    await page.getByRole("button", { name: "收起微调" }).click();
     await page.locator(".coord-map button").first().click();
     await page.waitForURL(/plan=3&step=1/);
     await page.reload();
@@ -181,6 +309,11 @@ try {
       await page.locator("#authorize-plan button.primary").click();
       const accepted = await waitForState((p) => p.stage === "review", "三步执行");
       assert.equal(accepted.artifacts.length, 3);
+      assert.equal(
+        (await admin.request.post(assign, { data: { ...payload, expected: accepted.revision } })).status(),
+        409,
+      );
+      assert.equal((await state()).revision, accepted.revision);
       const output = accepted.artifacts.find((a) => a.ordinal === 3);
       const revisionPath = task + "/artifacts/" + output.id + "/revision-request";
       const instruction = "请按含税到厂价排序并补充千件总价";
@@ -306,7 +439,7 @@ try {
       await page.reload();
       const collection = crypto.randomUUID();
       const created = await admin.request.put(base + "/knowledge/collections/" + collection, {
-        data: { provider: "manual", enabled: true, name: "采购归档 " + collection },
+        data: { provider: "manual", enabled: true, name: "采购归档" },
       });
       assert.equal(created.status(), 200);
       await page.getByText("查看已确认的交付清单", { exact: true }).click();
@@ -333,6 +466,265 @@ try {
   await search.fill("包材");
   await page.getByRole("listbox", { name: "搜索结果" }).getByRole("option", { name: /包材/ }).first().waitFor();
   await search.press("Escape");
+  if (process.env.WORKBENCH_FIXTURE_ENDPOINT) {
+    await page.goto("/chat");
+    await page.getByLabel("消息", { exact: true }).fill("筛选时保留");
+    const recent = page.getByRole("region", { name: "最近对话" });
+    for (const [name, count] of [
+      ["已交付", 1],
+      ["执行中", 0],
+      ["待审签", 0],
+      ["全部", 2],
+    ]) {
+      await recent.getByRole("button", { name, exact: true }).click();
+      await recent.locator('button[aria-pressed="true"]').filter({ hasText: name }).waitFor();
+      assert.equal(await recent.locator(".wb-item").count(), count);
+      assert.equal(await page.getByLabel("消息", { exact: true }).inputValue(), "筛选时保留");
+    }
+    await page.getByRole("button", { name: "知识与资料", exact: true }).click();
+    const privateTab = await open(helper);
+    const ownSpaces = await (await helper.request.get("/api/spaces")).json();
+    const personalId = ownSpaces.find((s) => s.kind === "personal").id;
+    const privateBase = "/api/spaces/" + personalId + "/knowledge/documents";
+    await privateTab.goto("/chat");
+    const spaceSwitch = privateTab.getByLabel("当前空间", { exact: true });
+    await spaceSwitch.selectOption(personalId);
+    await privateTab.getByRole("button", { name: /单步直出/ }).click();
+    await privateTab.getByLabel("消息", { exact: true }).fill("许禾的个人盘点草稿");
+    await privateTab.getByRole("button", { name: "发送消息", exact: true }).click();
+    await privateTab.waitForURL(/\/chat\/.+/);
+    const personalTask = "/api/projects/" + privateTab.url().split("/").at(-1);
+    assert.equal((await (await helper.request.get(personalTask)).json()).spaceId, personalId);
+    assert.equal((await admin.request.get(personalTask)).status(), 404);
+    await privateTab.getByRole("button", { name: "个人工作台" }).click();
+    const visible = privateTab.getByRole("region", { name: "最近对话" });
+    await visible.getByText("许禾的个人盘点草稿").waitFor();
+    assert.doesNotMatch(await visible.innerText(), /冬季包材/);
+    await spaceSwitch.selectOption(team.id);
+    await visible.getByText("冬季包材供应商比价").waitFor();
+    assert.doesNotMatch(await visible.innerText(), /个人盘点/);
+    await privateTab.close();
+    const privateRequest = {
+      data: { title: "个人盘点制度", body: "私有核对记录" },
+      headers: { "Idempotency-Key": crypto.randomUUID() },
+    };
+    const personalDoc = await helper.request.post(privateBase, privateRequest);
+    assert.equal(personalDoc.status(), 201);
+    const privateDocId = (await personalDoc.json()).documentId;
+    const privateFile = privateBase + "/" + privateDocId + "/citations/1/1/file";
+    assert.equal((await helper.request.get(privateFile)).status(), 200);
+    assert.equal((await admin.request.get(privateFile)).status(), 404);
+    assert.equal((await admin.request.post(privateBase, privateRequest)).status(), 404);
+    assert.equal((await (await admin.request.get(privateBase)).json()).documents.length, 0);
+    const documents = base + "/knowledge/documents";
+    const noteTitle = "华东仓安全库存与补货周期台账";
+    const noteBody = "缓冲纸库存安全线为一千卷。";
+    await page.getByRole("button", { name: "补充资料", exact: true }).click();
+    const editor = page.getByRole("dialog", { name: "补充团队知识资料" });
+    await editor.getByLabel("资料名称").fill(noteTitle);
+    await editor
+      .locator("input[type=file]")
+      .setInputFiles({ name: "台账.md", mimeType: "text/markdown", buffer: Buffer.from(noteBody) });
+    await editor.locator("textarea").evaluate((e) => e.focus());
+    assert.equal(await editor.locator("textarea").inputValue(), noteBody);
+    const stored = page.waitForResponse(
+      (r) => r.request().method() === "POST" && new URL(r.url()).pathname === documents,
+    );
+    await editor.getByRole("button", { name: "入库并开启检索" }).click();
+    const created = await stored;
+    assert.equal(created.status(), 201);
+    const key = created.request().headers()["idempotency-key"];
+    const replay = { data: { title: noteTitle, body: noteBody }, headers: { "Idempotency-Key": key } };
+    const same = await admin.request.post(documents, replay);
+    assert.equal(same.status(), 200);
+    assert.equal((await same.json()).documentId, (await created.json()).documentId);
+    assert.equal(
+      (await admin.request.post(documents, { ...replay, data: { title: noteTitle, body: "不同内容" } })).status(),
+      409,
+    );
+    assert.equal((await helper.request.post(documents, replay)).status(), 404);
+    const doc = page.getByRole("link", { name: noteTitle });
+    await doc.waitFor();
+    assert.equal(await doc.count(), 1);
+    const download = await helper.request.get(await doc.getAttribute("href"));
+    assert.equal(download.status(), 200);
+    assert.equal((await download.text()).trim(), noteBody);
+    await capture(page, "knowledge-dark");
+    await page.getByRole("button", { name: "搜索对话和操作" }).click();
+    await search.fill("库存");
+    const result = page.getByRole("listbox", { name: "搜索结果" });
+    const taskMatch = result.getByRole("option", { name: /库存.*历史对话/ });
+    const kbMatch = result.getByRole("option", { name: /库存.*知识资料/ });
+    await taskMatch.waitFor();
+    await kbMatch.waitFor();
+    await capture(page, "search-dark");
+    await result.getByRole("option", { name: /库存助手.*Agent/ }).click();
+    await page
+      .getByRole("region", { name: "Agent 详情" })
+      .getByText(/库存助手.*v1/)
+      .waitFor();
+    await page.getByRole("button", { name: "返回搜索" }).click();
+    await kbMatch.click();
+    await page.waitForURL(/knowledge\?q=/);
+    assert.equal(await page.getByLabel("查找文档标题").inputValue(), noteTitle);
+    await doc.waitFor();
+    await page.keyboard.press("Control+k");
+    await search.fill("库存");
+    await taskMatch.click();
+    await page.waitForURL(url);
+    await page.getByRole("button", { name: "搜索对话和操作" }).click();
+    await search.press("Escape");
+    await search.waitFor({ state: "detached" });
+    assert.ok(
+      await page.getByRole("button", { name: "搜索对话和操作" }).evaluate((b) => b === document.activeElement),
+    );
+    console.log(
+      "checked filters, text ingestion, deduplication and workspace search across documents, agents and conversations",
+    );
+    const post = async (path, data) => {
+      const response = await admin.request.post("/api/admin/models/" + path, { data });
+      assert.equal(response.status(), 201, path);
+      return response.json();
+    };
+    const provider = await post("providers", {
+      kind: "openai",
+      name: "联调模型",
+      endpoint: process.env.WORKBENCH_FIXTURE_ENDPOINT,
+    });
+    const routes = [];
+    for (const name of ["主用", "备用"]) {
+      const { id } = await post("providers/" + provider.id + "/models", {
+        name,
+        capabilities: ["text", "tool_call"],
+        contextTokens: 32000,
+        maxOutputTokens: 4096,
+      });
+      await post("pricing", {
+        modelId: id,
+        inputPerMillionMicroCny: "1000000",
+        outputPerMillionMicroCny: "3000000",
+        cachedPerMillionMicroCny: "100000",
+        perImageMicroCny: "0",
+      });
+      routes.push({ modelId: id, priority: routes.length, weight: 1 });
+    }
+    assert.equal(
+      (
+        await admin.request.put("/api/admin/models/tiers/default", { data: { expectedRevision: 1, routes } })
+      ).status(),
+      200,
+    );
+    const me = (await (await admin.request.get("/api/me")).json()).id;
+    const lead = await admin.request.put("/api/admin/teams/" + team.teamId + "/space-roles/" + me, {
+      data: { previous: "space_admin", role: "space_admin", lead: true, previousLead: "", reason: "走查团队权限" },
+    });
+    assert.equal(lead.status(), 204);
+    const dashboard = await read(admin);
+    assert.equal(
+      dashboard.signals.filter((s) => s.kind === "signed").reduce((sum, s) => sum + s.total, 0),
+      3,
+    );
+    assert.equal(dashboard.calls.length, 4);
+    assert.equal(dashboard.models.length, 2);
+    const restricted = await read(reader);
+    assert.ok(restricted.calls.every((c) => c.project === null));
+    await page.goto("/chat");
+    await page.getByRole("link", { name: /近七天空间用量.*4 次请求/ }).click();
+    const stats = page.locator(".team-board");
+    const period = stats.getByLabel("统计周期"),
+      filterModel = stats.getByLabel("模型", { exact: true }),
+      filterAgent = stats.getByLabel("Agent", { exact: true });
+    assert.equal(await period.inputValue(), "7");
+    assert.equal(await filterModel.inputValue(), "");
+    assert.equal(await filterAgent.inputValue(), "");
+    await stats.getByText("已审核 3 版 · 已签收 3 版", { exact: false }).waitFor();
+    assert.match(await stats.locator(".team-stats").innerText(), /100.0%/);
+    const fixed = async () =>
+      stats
+        .locator("section")
+        .filter({ hasText: /全团队当前协作|团队自然月预算/ })
+        .allInnerTexts();
+    const totals = await fixed();
+    assert.equal(totals.length, 2);
+    await period.selectOption("30");
+    const quote = dashboard.calls.find((c) => c.agent === "报价助手");
+    await filterModel.selectOption(quote.modelId);
+    await filterAgent.selectOption(quote.agentId);
+    await stats.getByText("已审核 1 版 · 已签收 1 版", { exact: false }).waitFor();
+    await stats.getByRole("link", { name: "用量与预算" }).click();
+    assert.equal(await filterModel.inputValue(), quote.modelId);
+    assert.equal(await filterAgent.inputValue(), quote.agentId);
+    assert.equal(await period.inputValue(), "30");
+    assert.deepEqual(await fixed(), totals);
+    await stats.getByRole("button", { name: "Token 复用率" }).click();
+    await stats.getByRole("button", { name: "总 Token" }).click();
+    const positive = stats.locator(".team-heat button").filter({ hasText: /^[1-9]/ });
+    assert.equal(await positive.count(), 1);
+    assert.equal(await positive.innerText(), String(quote.tokens));
+    await positive.click();
+    const detail = page.getByRole("dialog", { name: "时段请求明细" });
+    assert.equal(await detail.locator(".team-call").count(), 1);
+    await detail.getByText("请求详情").click();
+    await detail.getByText(/估算费用/).waitFor();
+    await capture(page, "usage-dark");
+    assert.match(await detail.innerText(), /报价助手/);
+    await page.keyboard.press("Escape");
+    await detail.waitFor({ state: "detached" });
+    await stats.getByRole("link", { name: "执行质量" }).click();
+    await stats.getByRole("heading", { name: "异常请求" }).waitFor();
+    assert.deepEqual(await fixed(), totals);
+    assert.equal(await filterAgent.inputValue(), quote.agentId);
+    await stats.getByRole("button", { name: "清除筛选 报价助手" }).click();
+    await stats.getByRole("button", { name: "清除筛选 报价助手" }).waitFor({ state: "detached" });
+    assert.equal(await filterAgent.inputValue(), "");
+    assert.equal(await filterModel.inputValue(), quote.modelId);
+    await stats.getByRole("button", { name: "清除筛选 " + quote.model }).click();
+    await stats.getByRole("button", { name: "清除筛选 " + quote.model }).waitFor({ state: "detached" });
+    assert.equal(await filterModel.inputValue(), "");
+    await page.getByRole("link", { name: /本月 Token 预算/ }).click();
+    await page.waitForURL(/team\/models/);
+    const [primary, fallback] = routes.map((r) => r.modelId);
+    await stats.getByRole("button", { name: "编辑配置" }).click();
+    await stats.locator("[name=primary]").selectOption(primary);
+    await stats.locator("[name=fallback]").selectOption(primary);
+    await stats.getByRole("button", { name: "保存配置" }).click();
+    await stats.getByText(/默认模型与备用模型需要不同/).waitFor();
+    await stats.locator("[name=fallback]").selectOption(fallback);
+    await stats.locator("[name=limit]").fill("85000");
+    await stats.getByRole("button", { name: "保存配置" }).click();
+    await stats.getByText("设置已保存").waitFor();
+    await page.reload();
+    assert.equal(await stats.locator("[name=primary]").inputValue(), primary);
+    assert.equal(await stats.locator("[name=fallback]").inputValue(), fallback);
+    assert.equal(await stats.locator("[name=limit]").inputValue(), "85000");
+    await stats.getByRole("link", { name: "团队成员" }).click();
+    const manage = stats.locator("form").filter({ hasText: "许禾" });
+    const ordinary = await open(helper);
+    await ordinary.goto("/chat");
+    await ordinary.getByLabel("当前空间", { exact: true }).selectOption(team.id);
+    await ordinary.getByRole("button", { name: "团队管理" }).click();
+    await ordinary.locator(".team-board nav").getByRole("link", { name: "模型配置" }).click();
+    await ordinary.getByText(/成员只读/).waitFor();
+    for (const [button, next] of [
+      ["设为管理员", "撤销管理权限"],
+      ["撤销管理权限", "设为管理员"],
+    ]) {
+      await manage.getByLabel("许禾的变更原因").fill("临时协助核对配置");
+      await manage.getByRole("button", { name: button }).click();
+      await manage.getByRole("button", { name: next }).waitFor();
+      await ordinary.reload();
+      if (button === "设为管理员") await ordinary.getByRole("button", { name: "编辑配置" }).click();
+      else {
+        await ordinary.getByText(/成员只读/).waitFor();
+        assert.equal(await ordinary.getByRole("button", { name: "编辑配置" }).count(), 0);
+        assert.equal((await helper.request.put(base + "/routing", { data: policy })).status(), 403);
+      }
+    }
+    await ordinary.close();
+    console.log(
+      "checked signed versions, cross-tab filters, drilldown, routing persistence, delegation and revocation",
+    );
+  }
   const paths = [
     "/chat",
     "/tasks",

@@ -43,6 +43,19 @@ try {
   assert.equal(await page.locator(".starter-chip").count(), 3);
   await page.locator(".home-send").click();
   assert.equal(new URL(page.url()).hash, "#home");
+  await click("home-starter:1");
+  const goal = await page.inputValue("#homeGoalText");
+  assert.match(goal, /包材/);
+  for (const [name, count] of [
+    ["执行中", 2],
+    ["待审签", 2],
+    ["已交付", 1],
+    ["全部", 5],
+  ]) {
+    await click("filter:" + name);
+    assert.equal(await page.locator(".home-conv-row").count(), count);
+    assert.equal(await page.inputValue("#homeGoalText"), goal);
+  }
   await page.keyboard.press("Control+k");
   await page.fill("#query", "库存");
   await page
@@ -50,6 +63,8 @@ try {
     .getByText(/库存助手/)
     .first()
     .waitFor();
+  assert.match(await page.innerText("#searchResults"), /华东仓安全库存核查/);
+  assert.match(await page.innerText("#searchResults"), /华东仓安全库存与补货周期台账/);
   await page.keyboard.press("Escape");
   await click("spaces");
   await click("space:personal");
@@ -66,17 +81,38 @@ try {
   await say("改为分头汇总");
   assert.match(await page.innerText("#card-plan"), /分头/);
   await say("挂载报价单解析和到厂价核算");
+  const roles = page.locator("#card-plan .meta-chip b");
+  assert.match(await page.innerText("#card-plan"), /报价单解析/);
+  assert.match(await page.innerText("#card-plan"), /到厂价核算/);
   await say("把补件人改成林岚，审核人改成许禾");
+  assert.deepEqual((await roles.allTextContents()).slice(0, 3), ["林岚", "许禾", "林岚"]);
+  await say("把补件人改成许禾，审核人改成未知成员");
+  assert.deepEqual((await roles.allTextContents()).slice(0, 3), ["林岚", "许禾", "林岚"]);
   await say("把补件人改回许禾，审核人改回陈序");
+  assert.deepEqual((await roles.allTextContents()).slice(0, 3), ["许禾", "陈序", "林岚"]);
   await click("run-toggle-tweak");
   const day = page.locator('[data-plan="day"]');
   await day.fill("2026-12-06");
-  await page.locator("[data-asset]").first().click();
+  const asset = page.locator("[data-asset]").first();
+  const checked = await asset.isChecked();
+  await asset.click();
   await page.reload();
   await click("run-toggle-tweak");
   assert.equal(await day.inputValue(), "2026-12-06");
-  await role(1);
-  assert.equal(await action("run-launch").count(), 0);
+  assert.equal(await asset.isChecked(), !checked);
+  assert.deepEqual((await roles.allTextContents()).slice(0, 3), ["许禾", "陈序", "林岚"]);
+  const heights = await page
+    .locator(".plan-tweak select,.plan-tweak input[type=date]")
+    .evaluateAll((fields) => fields.map((el) => el.getBoundingClientRect().height));
+  assert.ok(heights.length >= 8 && heights.every((h) => Math.abs(h - 34) <= 1), heights.join(","));
+  for (const n of [1, 2]) {
+    await role(n);
+    assert.equal(await action("run-launch").count(), 0);
+    assert.equal(await action("run-toggle-tweak").count(), 0);
+    await say("改为依次接力并确认启动");
+    assert.match(await page.innerText("#card-plan"), /分头/);
+    assert.match(await page.innerText("body"), /已记录你的建议/);
+  }
   await role(0);
   await click("run-launch");
   await page.waitForSelector("#card-workflow");
@@ -201,6 +237,37 @@ try {
   assert.equal(await action("mg-edit").count(), 0);
   await role(0);
   console.log("checked admission, model validation and role delegation");
+  await go("resources");
+  await click("res-tab:0");
+  await click("kb-upload");
+  await page.fill("#kbForm [name=title]", "团队验收资料");
+  await page.fill("#kbForm [name=summary]", "一份内部文档");
+  await click("kb-save");
+  await page.reload();
+  await page.getByText("团队验收资料", { exact: true }).waitFor();
+  await role(1);
+  assert.equal(await action("kb-upload").count(), 0);
+  await role(0);
+  await click("kb-gap-assign");
+  await page.waitForSelector("#homeGoalText");
+  assert.match(await page.inputValue("#homeGoalText"), /冷链包装/);
+  await click("spaces");
+  await click("space:personal");
+  await go("resources");
+  assert.doesNotMatch(await page.innerText("body"), /团队验收资料/);
+  await click("kb-upload");
+  await page.fill("#kbForm [name=title]", "个人验收资料");
+  await page.fill("#kbForm [name=summary]", "个人笔记");
+  await click("kb-save");
+  await page.getByText("个人验收资料", { exact: true }).waitFor();
+  await role(1);
+  assert.doesNotMatch(await page.innerText("body"), /个人验收资料/);
+  await role(0);
+  await click("spaces");
+  await click("space:team");
+  await go("resources");
+  assert.doesNotMatch(await page.innerText("body"), /个人验收资料/);
+  console.log("checked scoped knowledge, text entry and gap handoff");
   for (const [width, height] of [
     [1440, 900],
     [1024, 768],

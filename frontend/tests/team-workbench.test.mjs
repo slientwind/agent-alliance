@@ -114,7 +114,7 @@ test("coordinator changes preserve deadlines and never infer permission changes"
     planVersion: 2,
     due: p.stepCoordinators[0].due,
   });
-  assert.equal(room.assignCoordinator(p, "o", "把补件人改成许禾，审核人改成陈序", null), undefined);
+  assert.throws(() => room.assignCoordinator(p, "o", "把补件人改成许禾，审核人改成陈序", null));
   assert.throws(() => room.assignCoordinator(p, "h", "把协调人改为许禾", null));
   assert.throws(() => room.assignCoordinator(p, "o", "把补件人改成许禾", "3"));
 });
@@ -145,6 +145,88 @@ test("a merge uses one available team summarizer last, regardless of catalog ord
   const plan = suggestTeamPlan("冬季包材供应商比价", [{ ...agent("比价助手"), team: "other" }, ...agents], "t");
   assert.equal(plan.mode, "merge");
   assert.deepEqual(plan.agents, [agents[1], agents[2], agents[0]]);
+  assert.deepEqual(suggestTeamPlan("冬季包材供应商比价", [...agents].reverse(), "t").agents, plan.agents);
   agents[0].publishedReady = false;
   assert.equal(suggestTeamPlan("冬季包材供应商比价", agents, "t").mode, "independent");
+});
+
+test("draft instructions resolve each role separately and reject an invalid pair as a whole", () => {
+  const p = {
+    owner: "o",
+    stage: "plan",
+    revision: 8,
+    planVersion: 3,
+    collaboration: true,
+    plan: { nodes: [{}, {}] },
+    participants: ["林岚", "许禾", "陈序"].map((name, i) => ({ name, id: ["o", "h", "c"][i], enabled: true })),
+    stepCoordinators: [{ step: 2, member: "h", due: "2026-12-06T08:15:00Z" }],
+  };
+  const edit = (message) => room.assignCoordinator(p, "o", message, "2");
+  const expected = {
+    step: 2,
+    planVersion: 3,
+    expected: 8,
+    assignee: "o",
+    contentReviewer: "h",
+    due: p.stepCoordinators[0].due,
+  };
+  assert.deepEqual(edit("把补件人改成林岚，审核人改成许禾"), expected);
+  assert.deepEqual(edit("请将内容审核人改为许禾, 把补件人改成林岚。"), expected);
+  assert.deepEqual(edit("把补件人改回许禾，审核人改回陈序"), { ...expected, assignee: "h", contentReviewer: "c" });
+  assert.deepEqual(edit("审核人改成陈序"), { ...expected, assignee: "h", contentReviewer: "c" });
+  assert.equal(edit("不要把补件人改成陈序"), undefined);
+  assert.equal(edit("补件人改成陈序，启动"), undefined);
+  assert.throws(() => edit("补件人改成林岚，审核人改为顾言"));
+  p.participants.push({ name: "陈序", id: "d", enabled: true });
+  assert.throws(() => edit("审核人改回陈序，补件人改成许禾"));
+  assert.ok(room.isPlanSuggestion(p, "h", "改为依次接力并确认启动"));
+  assert.ok(room.isPlanSuggestion(p, "c", "补件人改成林岚，审核人改为许禾"));
+  assert.ok(!room.isPlanSuggestion(p, "o", "把补件人改成林岚"));
+  assert.ok(!room.isPlanSuggestion(p, "h", "@林岚 请核对补件人"));
+});
+
+test("quality uses reviewed versions, counts pre-dispatch checks and never multiplies them by request retries", () => {
+  const now = Date.parse("2026-12-14T04:00:00+08:00"),
+    at = new Date(now).toISOString();
+  const signals = [
+    { run: "r", at, agent: "a", kind: "signed", total: 2 },
+    { run: "r", at, agent: "b", kind: "reviewed", total: 3 },
+    { run: "r", at, agent: null, kind: "hit", total: 1 },
+    { run: "r", at, agent: null, kind: "miss", total: 3 },
+    { run: "other", at, agent: null, kind: "blocked", total: 1 },
+    { run: "other", at: new Date(now - 7 * 86400000).toISOString(), agent: null, kind: "blocked", total: 4 },
+  ];
+  const calls = [
+    { run: "r", agentId: "a" },
+    { run: "r", agentId: "a" },
+  ];
+  assert.deepEqual(stats.qualityMetrics(signals, calls, 7, now, false), {
+    reviewed: 5,
+    signed: 2,
+    acceptance: "40.0%",
+    searches: 4,
+    hits: 1,
+    hitRate: "25.0%",
+    blocked: 1,
+  });
+  assert.deepEqual(stats.qualityMetrics(signals, calls, 7, now, true), {
+    reviewed: 2,
+    signed: 2,
+    acceptance: "100.0%",
+    searches: 4,
+    hits: 1,
+    hitRate: "25.0%",
+    blocked: 0,
+  });
+  const empty = stats.qualityMetrics(signals, [], 30, now, true);
+  assert.equal(empty.acceptance, "—");
+  assert.equal(empty.hitRate, "—");
+  assert.equal(stats.qualityMetrics(signals, calls, 30, now, false).blocked, 5);
+});
+
+test("cache savings sum priced observations in micro-CNY and distinguish no price from zero", () => {
+  const call = { cost: 5, success: true };
+  assert.equal(stats.metrics([call]).savings, null);
+  assert.equal(stats.metrics([{ ...call, savings: 0 }]).savings, 0);
+  assert.equal(stats.metrics([{ ...call, savings: 1.25 }, call, { ...call, savings: 2.75 }]).savings, 0.000004);
 });

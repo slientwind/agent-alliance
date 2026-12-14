@@ -95,9 +95,10 @@ export function recommendedAgents(goal: string, agents: Agent[], teamIDs: string
 // A relevance ranking does not define a dependency graph. Only infer a merge
 // when there is one identifiable summarizer among the shortlisted agents.
 export function suggestTeamPlan(goal: string, agents: Agent[], team: string) {
+  const primary = (agent: Agent) => Number(/比价|询价/.test(goal) && /报价|询价/.test(agent.publishedName || ""));
   const candidates = recommendedAgents(goal,
     agents.filter(a => a.publishedOperation === "text" && !a.publishedVision), [team], 3,
-  ).map(item => item.agent);
+  ).sort((a, b) => b.score - a.score || primary(b.agent) - primary(a.agent)).map(item => item.agent);
   const collectors = candidates.filter(a => /汇总|综合分析|总结|synthesi[sz]|summari[sz]/i.test(a.publishedName || ""));
   if (collectors.length === 1 && candidates.length === 3) {
     return { agents: [...candidates.filter(a => a !== collectors[0]), collectors[0]], mode: "merge" as const };

@@ -272,6 +272,12 @@ export function CollaborationBoard({
   const stepOwner = p.stepCoordinators?.find((c) => c.step === step);
   const member = (id: string) =>
     p.participants.find((m) => m.id === id)?.name ?? "任务成员";
+  const [tweaking, setTweaking] = useState(false);
+  const draft = p.stage === "plan" && p.collaboration && nodes.length > 0;
+  const supplier = p.stepCoordinators?.find((c) => c.step === (step || 1));
+  const reviewers = p.participants.filter((m) => m.enabled && m.role === "reviewer");
+  const reviewer = reviewers[0]?.id ?? (p.owner === p.reviewer ? p.owner : "");
+  const date = dueValue(supplier?.due).slice(0, 10);
   const closed = ["delivered", "adopted", "cancelled", "failed"].includes(
     p.stage,
   );
@@ -365,12 +371,18 @@ export function CollaborationBoard({
     const form = e.currentTarget,
       data = new FormData(form);
     const due = String(data.get("due") || "");
+    const quick = data.has("deadline");
+    const day = String(data.get("deadline") || "");
+    const contentReviewer = data.get("contentReviewer");
     const body = {
-      step,
+      step: quick ? step || 1 : step,
+      ...(contentReviewer && contentReviewer !== reviewer ? { contentReviewer } : {}),
       planVersion: p.planVersion,
       expected: p.revision,
       assignee: data.get("assignee") || "",
-      due: due ? new Date(due).toISOString() : null,
+      due: quick
+        ? day === date ? supplier?.due ?? null : day ? new Date(day + "T23:59:59").toISOString() : null
+        : due ? new Date(due).toISOString() : null,
       question: String(data.get("question") || "").trim(),
       answer: String(data.get("answer") || "").trim(),
     };
@@ -395,6 +407,7 @@ export function CollaborationBoard({
       await refresh();
       pending.current = null;
       if (action !== "assign") form.reset();
+      if (quick) setTweaking(false);
       setNotice(
         action === "ask"
           ? "已发到同事的待办。"
@@ -468,8 +481,38 @@ export function CollaborationBoard({
         </button>
       )}
       <button type="button" onClick={() => setParams({ view: "activity" })}><Users size={15}/> 成员与记录</button>
-      {p.owner === user.id && ["brief", "plan"].includes(p.stage) &&
-        <button type="button" onClick={() => reveal("coordination-plan")}>微调分工</button>}
+      {p.owner === user.id && ["brief", "plan"].includes(p.stage) && (draft
+        ? <button type="button" aria-expanded={tweaking} onClick={() => setTweaking(!tweaking)}>
+            {tweaking ? "收起微调" : "微调分工"}
+          </button>
+        : <button type="button" onClick={() => reveal("coordination-plan")}>微调分工</button>)}
+      {draft && <>
+        <div className="coord-roles" aria-label="当前分工">
+          <span>第 {step || 1} 步补件人 <b>{member(supplier?.member ?? p.owner)}</b></span>
+          <span>内容审核 <b>{reviewers.map(m => m.name).join("、") || (reviewer ? member(reviewer) : "按任务授权")}</b></span>
+          <span>截止 <b>{date || "未设置"}</b></span>
+        </div>
+        {p.owner !== user.id ? <small>仅发起人可调整，等待{member(p.owner)}确认启动。你可以发消息提出建议。</small>
+          : tweaking && <form key={[p.revision, step].join("/")} className="coord-tweak"
+              aria-label="微调职责" onSubmit={(e) => formSubmit(e, "assign")}>
+            <label>第 {step || 1} 步补件人
+              <select name="assignee" defaultValue={supplier?.member ?? p.owner} required>
+                {p.participants.filter(m => m.enabled).map(m => <option key={m.id} value={m.id}>{m.name} · {participantRole(p, m)}</option>)}
+              </select>
+            </label>
+            <label>内容审核人
+              <select name="contentReviewer" defaultValue={reviewers.length > 1 ? "" : reviewer} disabled={reviewers.length > 1}>
+                {(!reviewer || reviewers.length > 1) && <option value="">{reviewers.length > 1 ? "多人审核 · 请到成员与记录调整" : "按任务授权"}</option>}
+                {p.participants.filter(m => m.enabled && (p.owner === p.reviewer || (m.id !== p.owner && m.id !== p.reviewer)))
+                  .map(m => <option key={m.id} value={m.id}>{m.name} · {participantRole(p, m)}</option>)}
+              </select>
+            </label>
+            <label>截止日期<input name="deadline" type="date" defaultValue={date}/></label>
+            <div><button className="primary" disabled={busy}>保存职责</button>
+              <button type="button" onClick={() => reveal("coordination-plan")}>编辑步骤与依赖</button>
+            </div>
+          </form>}
+      </>}
       {params.has("step") && !step && <p role="alert">此步骤不属于当前方案 v{p.planVersion}。
         <button onClick={() => select()}>返回当前方案</button></p>}
       {nodes.length ? (

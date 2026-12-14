@@ -395,6 +395,10 @@ let page,
   caller,
   toastId;
 
+const visibleKnowledge = () =>
+  db.knowledge.filter((k) => k.scope === "全企公共底座" ||
+    (db.space === "personal" ? k.space === "personal" && k.owner === db.role
+      : k.space !== "personal" && k.scope !== spacesMeta.personal.name));
 const visibleTasks = () =>
   db.tasks.filter((t) => (t.space || "team") === db.space);
 const byId = (id) => db.tasks.find((t) => t.id === id);
@@ -745,7 +749,7 @@ function activity(t) {
 }
 
 function resourcesPage() {
-  const kbList = db.knowledge || defaultKnowledge();
+  const kbList = visibleKnowledge();
   const connectors = [
     {
       name: "金蝶云星空 ERP · 采购视图",
@@ -808,9 +812,9 @@ function resourcesPage() {
         )
         .join("") +
       "</section>" +
-      '<div class="radar-box"><div><b>知识缺口提醒（近 7 天）</b><p>团队在对话中 6 次问及「冬季冷链包装保温标准」，当前知识库未命中现行文档。</p></div>' +
+      (db.space === "team" && manager() ? '<div class="radar-box"><div><b>知识缺口提醒（近 7 天）</b><p>团队在对话中 6 次问及「冬季冷链包装保温标准」，当前知识库未命中现行文档。</p></div>' +
       button("kb-gap-assign", "发起补齐对话", "primary", "Send") +
-      "</div>";
+      "</div>" : "");
   } else if (resourceTab === 1) {
     body =
       '<div class="kb-grid">' +
@@ -861,7 +865,7 @@ function resourcesPage() {
     title(
       names.resources,
       currentSpace().name + " · 知识文档、受控业务数据视图、口径词典与交付母版",
-      button("kb-upload", "补充资料", "primary", "Plus"),
+      resourceTab === 0 && (db.space === "personal" || manager()) ? button("kb-upload", "补充资料", "primary", "Plus") : "",
     ) +
     '<div class="bartools">' +
     segments(
@@ -1143,8 +1147,8 @@ function search(q = "") {
   const matchedAgents = enabledAssets("agents")
     .filter((a) => (a.name + " " + a.desc).toLowerCase().includes(query))
     .slice(0, 4);
-  const matchedKb = (db.knowledge || [])
-    .filter((k) => (k.title + " " + k.summary).toLowerCase().includes(query))
+  const matchedKb = visibleKnowledge()
+    .filter((k) => k.status === "现行有效" && (k.title + " " + k.summary).toLowerCase().includes(query))
     .slice(0, 3);
 
   let html = "";
@@ -1265,7 +1269,7 @@ function handle(act) {
       render();
       break;
     case "kb-open": {
-      const k = (db.knowledge || []).find((x) => x.id === b);
+      const k = visibleKnowledge().find((x) => x.id === b);
       if (!k) break;
       modal(
         esc(k.title),
@@ -1280,18 +1284,22 @@ function handle(act) {
       break;
     }
     case "kb-upload":
+      if (db.space === "team" && !manager()) break;
       modal(
-        "补充团队知识资料",
+        db.space === "personal" ? "补充个人知识资料" : "补充团队知识资料",
         '<form id="kbForm"><label>资料名称<input name="title" required maxlength="60" placeholder="例如：冬季冷链包装保温标准 v1"></label><label>摘要说明<textarea name="summary" required maxlength="240" placeholder="说明适用范围和关键条款"></textarea></label></form>',
         button("kb-save", "入库并开启混合检索", "primary", "Check"),
       );
       break;
     case "kb-save": {
+      if (db.space === "team" && !manager()) break;
       const f = $("kbForm");
       if (!f.reportValidity()) break;
       const v = Object.fromEntries(new FormData(f));
       (db.knowledge ??= []).unshift({
         id: "kb-" + crypto.randomUUID().slice(0, 6),
+        space: db.space,
+        owner: db.role,
         title: v.title.trim(),
         summary: v.summary.trim(),
         scope: currentSpace().name,
@@ -1306,7 +1314,8 @@ function handle(act) {
       break;
     }
     case "kb-gap-assign":
-      unsentGoal = "整理《冬季冷链包装保温标准》初稿并请许禾核对补齐，完成后归档至团队知识库。";
+      if (db.space !== "team" || !manager()) break;
+      unsentGoal = (unsentGoal ? unsentGoal + "\n" : "") + "整理《冬季冷链包装保温标准》初稿并请许禾核对补齐，完成后归档至团队知识库。";
       goto("home");
       requestAnimationFrame(() => $("homeGoalText")?.focus());
       break;

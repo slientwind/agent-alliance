@@ -2,6 +2,7 @@ import { useEffect, useState, type FormEvent } from "react";
 import { FolderOpen, RefreshCw } from "lucide-react";
 import { api } from "./client";
 import { citationPath } from "./knowledge-citation";
+import { KnowledgeNote } from "./knowledge-note";
 import { EvaluationPanel } from "./eval-preflight";
 import type { KnowledgeScope } from "./knowledge-workbench";
 
@@ -61,7 +62,7 @@ function DocumentTree({ folder, space, selected, collectionNames }: {
   </ul>;
 }
 
-export function KnowledgeLibrary({ space, commons, publication, initialQuery = "" }: KnowledgeScope & { initialQuery?: string; publication: string }) {
+export function KnowledgeLibrary({ space, commons, publication, startGap, initialQuery = "" }: KnowledgeScope & { initialQuery?: string; publication: string }) {
   const [collections, setCollections] = useState<Collection[]>([]);
   const [members, setMembers] = useState<Person[]>([]);
   const [gaps, setGaps] = useState<Gap[]>([]);
@@ -163,6 +164,9 @@ export function KnowledgeLibrary({ space, commons, publication, initialQuery = "
       </section>
       <section className="card knowledge-panel" aria-label="空间文档">
         <h2>空间文档</h2>
+        {admin && space.kind !== "commons" && <KnowledgeNote space={space} added={(title)=>{
+          setSelected(""); setStatus(""); setQuery(title); setSearch(title); refresh(value => value + 1);
+        }}/>}
         <p className="knowledge-caption">混合检索 · 全文、语义向量与重排</p>
         <form className="knowledge-toolbar" onSubmit={event => { event.preventDefault(); setQuery(search.trim()); }}>
           <input type="search" aria-label="查找文档标题" placeholder="查找文档标题" value={search} onChange={event => setSearch(event.target.value)} />
@@ -183,6 +187,7 @@ export function KnowledgeLibrary({ space, commons, publication, initialQuery = "
           {gaps.length === 0 && <p>暂无待处理的知识缺口。</p>}
           <ul className="knowledge-entries">{gaps.map(gap => <li key={gap.id}><strong>{gap.topic}</strong>
             <p className="knowledge-caption">{gap.askCount} 次提问{gap.assigneeName && ` · ${gap.assigneeName}`}{gap.taskState === "sent" && " · 已同步飞书"}</p>
+            {startGap && gap.status !== "resolved" && <button type="button" onClick={()=>startGap(gap.topic)}>发起补齐对话</button>}
             {gap.status === "open" && <GapAssignment people={members} busy={busy} submit={member => void mutate(base + `gaps/${gap.id}/assignee`, "PUT",
               { assigneeId: member, expectedVersion: gap.revision })} />}
           </li>)}</ul>

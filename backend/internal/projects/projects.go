@@ -536,7 +536,10 @@ func (s Server) detail(w http.ResponseWriter, r *http.Request, u identity.Member
 	return err
 }
 func (s Server) message(w http.ResponseWriter, r *http.Request, u identity.Member) error {
-	var in struct{ Body string }
+	var in struct {
+		Body           string
+		PlanSuggestion bool
+	}
 	if err := web.Read(r, &in); err != nil {
 		return err
 	}
@@ -545,7 +548,23 @@ func (s Server) message(w http.ResponseWriter, r *http.Request, u identity.Membe
 	}
 	ctx := r.Context()
 	err := database.WithTx(ctx, s.DB, func(tx pgx.Tx) error {
-		return AppendProjectMessage(ctx, tx, r.PathValue("id"), u.ID, in.Body)
+		if !in.PlanSuggestion {
+			return AppendProjectMessage(ctx, tx, r.PathValue("id"), u.ID, in.Body)
+		}
+		p, err := lock(ctx, tx, r.PathValue("id"), u.ID)
+		if err != nil {
+			return err
+		}
+		if p.SpaceKind != "team" || p.Owner == u.ID || (p.Stage != "brief" && p.Stage != "plan") {
+			return web.Fail(409, "当前分工状态已变化，请刷新")
+		}
+		if err = Note(ctx, tx, p.ID, "user", in.Body, u.ID); err != nil {
+			return err
+		}
+		if err = Note(ctx, tx, p.ID, "system", "已记录分工建议，调整方案与确认启动需由发起人操作。", nil); err != nil {
+			return err
+		}
+		return Touch(ctx, tx, p.ID, p.Stage)
 	})
 	if err != nil {
 		return err
@@ -624,13 +643,8 @@ func (s Server) participant(w http.ResponseWriter, r *http.Request, u identity.M
 			if in.Member == p.Reviewer || in.Member == p.Owner {
 				return web.Fail(409, "发起人和最终确认人需要保留审核权限")
 			}
-			var pending bool
-			err := tx.QueryRow(ctx, "select exists(select from feedback f join artifacts a on a.id=f.artifact_id where a.project_id=$1 and f.reviewer=$2 and f.state in ('suggested','required','investigate','verification'))", p.ID, in.Member).Scan(&pending)
-			if err != nil {
+			if err = checkOpenFeedback(ctx, tx, p.ID, in.Member); err != nil {
 				return err
-			}
-			if pending {
-				return web.Fail(409, "请先为未处理反馈转交审核职责")
 			}
 		}
 		tag, err := tx.Exec(ctx, "insert into project_memberships select $1,id,$3 from members where id=$2 and enabled and kind='person' on conflict(project_id,member_id) do update set can_review=excluded.can_review,recovery_assignment=null", p.ID, in.Member, in.Review)

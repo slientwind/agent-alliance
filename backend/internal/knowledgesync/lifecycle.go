@@ -37,6 +37,7 @@ type principalMapping struct {
 }
 
 func (s Server) lifecycleRoutes(mux *http.ServeMux, auth identity.Server) {
+	mux.Handle("POST /api/spaces/{space}/knowledge/documents", auth.Protect(false, s.addNote))
 	mux.Handle("GET /api/spaces/{space}/knowledge/documents", auth.Protect(false, s.listDocuments))
 	mux.Handle("PUT /api/spaces/{space}/knowledge/documents/{document}", auth.Protect(false, s.changeDocumentLifecycle))
 	mux.Handle("GET /api/spaces/{space}/knowledge/collections/{collection}/principal-mappings", auth.Protect(false, s.getPrincipalMappings))

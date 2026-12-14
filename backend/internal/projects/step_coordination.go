@@ -26,6 +26,7 @@ type stepEdit struct {
 	PlanVersion, Step, Expected int
 	Assignee, Question, Answer  string
 	Due                         *time.Time
+	ContentReviewer             *string
 }
 
 func (s Server) stepAction(action string) identity.Action {
@@ -41,6 +42,9 @@ func (s Server) editStep(w http.ResponseWriter, r *http.Request, u identity.Memb
 	in.Question = strings.TrimSpace(in.Question)
 	in.Answer = strings.TrimSpace(in.Answer)
 	ctx := r.Context()
+	if in.ContentReviewer != nil && action != "assign" {
+		return web.Fail(422, "请单独提交分工调整")
+	}
 	if action != "answer" {
 		if _, err := uuid.Parse(in.Assignee); err != nil {
 			return web.Fail(422, "请选择有效的任务成员")
@@ -129,6 +133,13 @@ func (s Server) editStep(w http.ResponseWriter, r *http.Request, u identity.Memb
 					return web.Fail(409, "分工已更新，请刷新后重试")
 				}
 				activity = "将步骤协调人设为 " + name
+				if in.ContentReviewer != nil {
+					reviewer, err := changeDraftReviewer(ctx, tx, p, *in.ContentReviewer)
+					if err != nil {
+						return err
+					}
+					activity = "已确认分工，补件人 " + name + "，内容审核 " + reviewer
+				}
 				_, err = tx.Exec(ctx, `insert into task_step_assignments(project_id,plan_version,ordinal,member_id,due_at) values($1,$2,$3,$4,$5)
        on conflict(project_id,plan_version,ordinal) do update set member_id=excluded.member_id,due_at=excluded.due_at`, p.ID, in.PlanVersion, in.Step, in.Assignee, in.Due)
 			} else {

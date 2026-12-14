@@ -50,7 +50,7 @@ import {
   type HistoryView,
 } from "./conversation-history";
 import type { FeedbackDraft } from "./feedback";
-import { arrangeDraft, assignCoordinator, questionFor } from "./room-actions";
+import { arrangeDraft, assignCoordinator, isPlanSuggestion, questionFor } from "./room-actions";
 import { currentPlan, type PlanDraft } from "./plan-editor";
 import type { RevisionDraft } from "./artifact-editor";
 import { AgentPicker } from "./agent-picker";
@@ -257,6 +257,7 @@ function App() {
   }
   const { teams, error: teamError } = useJoinedTeams(user?.id, panel);
   const [spaces, setSpaces] = useState<SpaceOption[]>([]);
+  const [budgetSummary, setBudgetSummary] = useState<{ space: string; text: string }>();
   const [spaceRevision, setSpaceRevision] = useState(0);
   const [space, setSpace] = useState("");
   const todos = useTodos(user ? space : "", p?.revision);
@@ -1068,8 +1069,16 @@ function App() {
           const params = new URLSearchParams(route.search);
           const selected = params.get("step");
           if (selected && params.get("plan") !== String(p.planVersion)) throw new Error("方案已更新，请重新选择步骤。");
+          if (isPlanSuggestion(p, user!.id, draft)) {
+            await api("projects/" + p.id + "/messages", "POST", { body: draft, planSuggestion: true });
+            drafts.current.delete(p.id);
+            if (current.current === p.id) setDraft("");
+            await refresh();
+            return;
+          }
           const assignment = assignCoordinator(p, user!.id, draft, selected);
           if (assignment) {
+            if (planDrafts[p.id]) throw new Error("请先保存或放弃当前的分工编辑。");
             await api("projects/" + p.id + "/steps/assign", "POST", assignment);
             drafts.current.delete(p.id);
             if (current.current === p.id) setDraft("");
@@ -1320,13 +1329,17 @@ function App() {
         setDialogPanel("");
       }} />}
       {panel === "team" && <Suspense fallback={<p>正在打开团队管理…</p>}>
-        {scope?.kind === "team" ? <TeamWorkbench key={scope.id} space={scope.id}/> : <p>请先选择团队空间。</p>}
+        {scope?.kind === "team" ? <TeamWorkbench key={scope.id} space={scope.id} reportBudget={setBudgetSummary}/> : <p>请先选择团队空间。</p>}
       </Suspense>}
       {panel === "tasks" && <Suspense fallback={<p role="status">正在读取协作任务…</p>}>
         <TaskDirectory key={space} initialSpace={space} conversations={list} open={id => void select(id)} />
       </Suspense>}
       {panel === "knowledge" && <Suspense fallback={<p role="status">正在加载知识与数据…</p>}>
-        <KnowledgeWorkbench space={scope} commons={spaces.find(item => item.kind === "commons")} />
+        <KnowledgeWorkbench space={scope} commons={spaces.find(item => item.kind === "commons")} startGap={topic => {
+          newConversation();
+          setDraft(value => (value ? value + "\n" : "") + "整理《" + topic + "》初稿，请同事核对补齐，完成后归档至团队知识库。");
+          requestAnimationFrame(() => document.querySelector<HTMLTextAreaElement>('textarea[aria-label="消息"]')?.focus());
+        }} />
       </Suspense>}
       {panel === "promote" && p?.spaceKind === "personal" && p.owner === user.id && <Suspense fallback={<p role="status">正在读取可移交成果…</p>}>
         <PromoteConversation key={p.id} project={p} spaces={selectableSpaces} open={(destination, publication) => {
@@ -1640,7 +1653,7 @@ function App() {
   const toggleCollapse = () => setCollapsed(value => !value);
   return (
     <div className="workspace-shell" data-collapsed={collapsed}>
-      <WorkspaceSidebar collapsed={collapsed} toggleCollapse={toggleCollapse}
+      <WorkspaceSidebar budget={budgetSummary} collapsed={collapsed} toggleCollapse={toggleCollapse}
         onNew={newConversation} onSearch={() => setCommandsOpen(true)}
         openPage={openPage} page={routePanel} current={current.current}
         count={todos?.items.length ?? 0} title={visiblePage ? title : p ? "协作对话" : scope?.kind === "team" ? "团队工作台" : "个人工作台"} userName={user.name} admin={user.role === "admin"} theme={theme} toggleTheme={toggleTheme}

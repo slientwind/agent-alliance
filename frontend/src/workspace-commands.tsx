@@ -13,7 +13,7 @@ export function workspaceShortcut(event: Pick<globalThis.KeyboardEvent, "key" | 
   }
 }
 
-type Command = { id: string; label: string; category: string; Icon: LucideIcon; run: () => void };
+type Command = { agent?: Agent; id: string; label: string; category: string; Icon: LucideIcon; run: () => void };
 
 export function matchingCommands<T extends Pick<Command, "label" | "category">>(commands: T[], query: string) {
   const words = query.normalize("NFKC").toLowerCase().trim().split(/\s+/).filter(Boolean);
@@ -75,7 +75,7 @@ export function WorkspaceCommands({
     category: "历史对话", Icon: FileText, run: () => openProject(project.id),
   });
   for (const agent of agents) commands.push({
-    id: "agent-" + agent.id, label: agent.publishedName || agent.name,
+    agent, id: "agent-" + agent.id, label: agent.publishedName || agent.name,
     category: "Agent", Icon: Bot, run: () => openAgent(agent),
   });
   return <CommandPalette key={space} spaces={[space, commons].filter((id): id is string => !!id)}
@@ -88,6 +88,8 @@ function CommandPalette({ commands, close, spaces, knowledge }: {
   const modal = useRef<HTMLDialogElement>(null);
   const input = useRef<HTMLInputElement>(null);
   const list = useRef<HTMLUListElement>(null);
+  const [detail, showDetail] = useState("");
+  const agentChoice = detail ? commands.find(c => c.id === detail) : undefined;
   const [query, setQuery] = useState("");
   const [selection, setSelection] = useState(0);
   const [documents, setDocuments] = useState<{ id: string; title: string }[]>([]);
@@ -127,6 +129,11 @@ function CommandPalette({ commands, close, spaces, knowledge }: {
   }, [selected]);
 
   function run(command: Command) {
+    if (command.agent) {
+      showDetail(command.id);
+      requestAnimationFrame(() => modal.current?.querySelector<HTMLButtonElement>("[data-back]")?.focus());
+      return;
+    }
     close();
     command.run();
   }
@@ -144,6 +151,16 @@ function CommandPalette({ commands, close, spaces, knowledge }: {
   }
   return (
     <dialog ref={modal} className="command-palette" aria-label="搜索和快捷操作" onCancel={event => { event.preventDefault(); close(); }}>
+      {agentChoice?.agent ? <section className="command-agent" aria-label="Agent 详情">
+        <button type="button" data-back onClick={() => {
+          showDetail("");
+          requestAnimationFrame(() => input.current?.focus());
+        }}>返回搜索</button>
+        <h2>{agentChoice.label} · v{agentChoice.agent.published}</h2>
+        <p>{agentChoice.agent.publishedInstructions || "当前空间可用的已发布 Agent"}</p>
+        <button type="button" className="primary" onClick={() => { close(); agentChoice.run(); }}>用于新对话</button>
+        <button type="button" onClick={close}>关闭详情</button>
+      </section> : <>
       <div className="command-search-row">
         <Search aria-hidden="true" />
         <input ref={input} role="combobox" aria-label="搜索对话、Agent 和操作" aria-expanded={results.length > 0}
@@ -164,6 +181,7 @@ function CommandPalette({ commands, close, spaces, knowledge }: {
       </ul>
       {failed && <p role="status">部分知识资料暂时无法检索</p>}
       {results.length === 0 && <p className="command-empty" role="status">没有找到匹配的结果。</p>}
+      </>}
     </dialog>
   );
 }

@@ -150,6 +150,10 @@ func TestGeneralKnowledgeRechecksACLAndProtectsProviderContext(t *testing.T) {
 	if next, err := a.AdvanceTurn(ctx, TurnRef{RunID: validRun, Turn: 1}); err != nil || !next.Done {
 		t.Fatalf("knowledge turn failed to finish: %+v %v", next, err)
 	}
+	var hit bool
+	if err := db.QueryRow(ctx, "select hit from workspace_knowledge_checks where run_id=$1 and turn=1", validRun).Scan(&hit); err != nil || !hit {
+		t.Fatalf("knowledge search was not counted: %v %v", hit, err)
+	}
 	var status, reply, citations string
 	var owner, colleagueRead bool
 	err = db.QueryRow(ctx, `select r.status,v.body,distribution_readable(a.id,v.version,$2),distribution_readable(a.id,v.version,$3),kb_run_citations(r.id,$2)::text

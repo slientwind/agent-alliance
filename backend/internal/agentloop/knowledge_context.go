@@ -36,6 +36,12 @@ func (a Activities) attachKnowledgeContext(ctx context.Context, ref TurnRef, dat
 		if err != nil {
 			return err
 		}
+		if _, err := a.DB.Exec(ctx, `insert into workspace_knowledge_checks(run_id,turn,hit)
+      select r.id,$2,$3 from runs r join projects p on p.id=r.project_id
+      join spaces s on s.id=p.space_id and s.kind='team' where r.id=$1
+      on conflict(run_id,turn) do nothing`, ref.RunID, ref.Turn, len(search.Matches) > 0); err != nil && ctx.Err() == nil {
+			slog.Warn("workspace search metrics could not be recorded")
+		}
 		if err := knowledgeradar.RecordGap(ctx, a.DB, a.Vault, ref.RunID, data.goal, search); err != nil && ctx.Err() == nil {
 			slog.Warn("knowledge gap could not be recorded")
 		}

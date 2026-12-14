@@ -100,3 +100,28 @@
   .knowledge-grid, .knowledge-split { grid-template-columns: minmax(0, 1fr); }
   .knowledge-tabs button { flex: 1 1 auto; justify-content: center; }
 }
+.knowledge-note {
+  width: min(480px, calc(100vw - 32px));
+  padding: 22px;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  background: var(--surface);
+  color: var(--ink);
+  max-height: 88dvh;
+  overflow: auto;
+  box-sizing: border-box;
+}
+.knowledge-note::backdrop {
+  background: #101c2366;
+}
+.knowledge-note :is(form, label) {
+  display: grid;
+  gap: 10px;
+  min-width: 0;
+  grid-template-columns: minmax(0, 1fr);
+}
+.knowledge-note :is(input, textarea) {
+  min-width: 0;
+  width: 100%;
+  box-sizing: border-box;
+}

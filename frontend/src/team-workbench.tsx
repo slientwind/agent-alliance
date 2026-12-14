@@ -1,7 +1,7 @@
-import { useEffect, useState, type FormEvent } from "react";
+import { useEffect, useRef, useState, type FormEvent } from "react";
 import { Link, useLocation, useSearchParams } from "react-router-dom";
 import { api } from "./client";
-import { dateLabel, dayNumber, heatmap, metrics, type Call } from "./team-metrics";
+import { dateLabel, dayNumber, heatmap, metrics, qualityMetrics, type Call, type Signal } from "./team-metrics";
 
 type Board = {
   role: string;
@@ -18,6 +18,7 @@ type Board = {
   models: { id: string; name: string }[];
   members: { id: string; name: string; role: string; lead: boolean }[];
   calls: Call[];
+  signals: Signal[];
 };
 const tabs = [
   ["/team", "运行总览"],
@@ -46,6 +47,17 @@ function CallList({ calls }: { calls: Call[] }) {
             {c.success ? "成功" : c.failure ? "失败" : "未完成"}
             {c.fallback && " · 回退"}
           </span>
+          <details>
+            <summary>请求详情</summary>
+            <p>
+              输入 {c.input ?? "—"} Token · 缓存读取 {c.cached ?? "—"} Token · 首个 Token {ms(c.ttft)}
+            </p>
+            <p>
+              估算费用 {c.undisclosed ? "未披露" : "¥" + (c.cost / 1e6).toFixed(6)}
+              {c.providerStatus != null && " · 服务响应 " + c.providerStatus}
+              {c.failure && !c.providerStatus && " · 未收到成功结果"}
+            </p>
+          </details>
           {c.project && <Link to={"/chat/" + c.project}>查看对话</Link>}
         </div>
       ))}
@@ -54,7 +66,34 @@ function CallList({ calls }: { calls: Call[] }) {
   );
 }
 
-export function TeamWorkbench({ space }: { space: string }) {
+function HeatDetails({ slot, calls, close }: { slot: number; calls: Call[]; close: () => void }) {
+  const dialog = useRef<HTMLDialogElement>(null);
+  useEffect(() => {
+    dialog.current?.showModal();
+  }, []);
+  const hour = (slot % 6) * 4;
+  return (
+    <dialog ref={dialog} className="team-detail" aria-label="时段请求明细" onClose={close}>
+      <button type="button" onClick={() => dialog.current?.close()}>
+        关闭明细
+      </button>
+      <h2>
+        周{"一二三四五六日"[Math.floor(slot / 6)]} {hour} 至 {hour + 4} 时 · 北京时间
+      </h2>
+      <p>
+        {calls.length} 次请求 · {metrics(calls).tokens.toLocaleString()} Token
+      </p>
+      <CallList calls={calls} />
+    </dialog>
+  );
+}
+export function TeamWorkbench({
+  space,
+  reportBudget,
+}: {
+  space: string;
+  reportBudget: (value?: { space: string; text: string }) => void;
+}) {
   const [board, set] = useState<Board>();
   const [revision, reload] = useState(0);
   const [busy, wait] = useState(false);
@@ -65,9 +104,29 @@ export function TeamWorkbench({ space }: { space: string }) {
   const [heat, setHeat] = useState<"tokens" | "requests">("requests");
   const [trend, setTrend] = useState<"tokens" | "requests" | "cost">("tokens");
   const [reuse, toggle] = useState(false);
+  const [editing, edit] = useState(false);
   const [selected, choose] = useState<number>();
   const [byAgent, group] = useState(false);
   const base = "spaces/" + space;
+  useEffect(() => {
+    if (board)
+      reportBudget({
+        space,
+        text: board.spent.toLocaleString() + " 已用 / " + (board.limit?.toLocaleString() ?? "未设上限"),
+      });
+    return () => reportBudget();
+  }, [space, board, reportBudget]);
+  useEffect(() => {
+    choose(undefined);
+    edit(false);
+    notify("");
+    fail("");
+  }, [path]);
+  useEffect(() => {
+    const refresh = () => reload((r) => r + 1);
+    window.addEventListener("focus", refresh);
+    return () => window.removeEventListener("focus", refresh);
+  }, []);
   useEffect(() => {
     let live = true;
     fail("");
@@ -84,7 +143,7 @@ export function TeamWorkbench({ space }: { space: string }) {
     return () => {
       live = false;
     };
-  }, [base, revision]);
+  }, [base, revision, path]);
   async function save(path: string, data: unknown) {
     wait(true);
     fail("");
@@ -93,6 +152,7 @@ export function TeamWorkbench({ space }: { space: string }) {
       await api(base + path, "PUT", data);
       reload((r) => r + 1);
       notify("设置已保存");
+      edit(false);
     } catch (e) {
       fail((e as Error).message);
     } finally {
@@ -105,7 +165,7 @@ export function TeamWorkbench({ space }: { space: string }) {
     const primary = form.get("primary"),
       fallback = form.get("fallback");
     if (fallback && (!primary || fallback === primary)) {
-      fail("请选择不同的主备模型");
+      fail(primary ? "默认模型与备用模型需要不同" : "请先选择默认执行模型");
       return;
     }
     void save("/routing", {
@@ -136,6 +196,17 @@ export function TeamWorkbench({ space }: { space: string }) {
     ) ?? [];
   const m = metrics(calls),
     cells = heatmap(calls, days, now);
+  const outcomes = qualityMetrics(board?.signals ?? [], calls, days, now, Boolean(model || agent));
+  const overview = path === "/team";
+  const slow = calls
+    .filter((c) => c.ms != null)
+    .sort((a, b) => b.ms! - a.ms!)
+    .slice(0, overview ? 3 : 10);
+  const chips = [
+    ["days", days !== 7 ? (days === 1 ? "今天" : "近 30 天") : ""],
+    ["model", model ? board?.calls.find((c) => (c.modelId ?? "other") === model)?.model || "原模型" : ""],
+    ["agent", agent ? board?.calls.find((c) => (c.agentId ?? "other") === agent)?.agent || "原 Agent" : ""],
+  ];
   const daily = Array.from({ length: days }, (_, i) => today - days + 1 + i).map((date) => ({
     date,
     value: metrics(calls.filter((c) => dayNumber(Date.parse(c.at)) === date))[trend],
@@ -173,7 +244,18 @@ export function TeamWorkbench({ space }: { space: string }) {
         <form key={board.revision} onSubmit={routing}>
           <h2>模型配置</h2>
           <p>当前团队 · 后续运行的通用档位生效。月度上限控制模型网关请求。</p>
-          <fieldset disabled={busy || board.role !== "space_admin"}>
+          {board.role === "space_admin" && !editing && (
+            <button
+              type="button"
+              onClick={() => {
+                edit(true);
+                notify("");
+              }}
+            >
+              编辑配置
+            </button>
+          )}
+          <fieldset disabled={busy || !editing || board.role !== "space_admin"}>
             {(["primary", "fallback"] as const).map((key) => (
               <label key={key}>
                 {key === "primary" ? "主模型" : "备用模型"}
@@ -201,9 +283,22 @@ export function TeamWorkbench({ space }: { space: string }) {
                 placeholder="留空表示不单独限制"
               />
             </label>
-            <button className="primary">保存配置</button>
+            {editing && board.role === "space_admin" && (
+              <div className="row">
+                <button className="primary">保存配置</button>
+                <button
+                  type="reset"
+                  onClick={() => {
+                    edit(false);
+                    fail("");
+                  }}
+                >
+                  取消
+                </button>
+              </div>
+            )}
           </fieldset>
-          {board.role !== "space_admin" && <p>仅空间管理员可编辑</p>}
+          {board.role !== "space_admin" && <p>成员只读，仅空间管理员可编辑</p>}
         </form>
       ) : path === "/team/members" ? (
         <section>
@@ -268,6 +363,14 @@ export function TeamWorkbench({ space }: { space: string }) {
               </select>
             ))}
             <small>北京时间</small>
+            {chips.map(
+              ([key, label]) =>
+                label && (
+                  <button type="button" key={key} aria-label={"清除筛选 " + label} onClick={() => filter(key, "")}>
+                    {label} ×
+                  </button>
+                ),
+            )}
           </div>
           <div className="team-stats">
             {(quality
@@ -278,7 +381,7 @@ export function TeamWorkbench({ space }: { space: string }) {
                   ["平均任务耗时", ms(m.duration)],
                 ]
               : [
-                  ["请求次数", m.requests],
+                  overview ? ["审核采纳率", outcomes.acceptance] : ["请求次数", m.requests],
                   ["总 Token", m.tokens.toLocaleString()],
                   ["估算费用", "¥" + m.cost.toFixed(4)],
                   ["任务成功率", m.success],
@@ -290,20 +393,31 @@ export function TeamWorkbench({ space }: { space: string }) {
               </div>
             ))}
           </div>
+          {overview && (
+            <section aria-label="交付漏斗">
+              <h2>交付漏斗</h2>
+              <p>
+                已审核 {outcomes.reviewed} 版 · 已签收 {outcomes.signed} 版 · 待签收{" "}
+                {outcomes.reviewed - outcomes.signed} 版
+              </p>
+              <small>按审核时间统计，同一成果版本多次交付只计一次。</small>
+            </section>
+          )}
+          {(overview || quality) && (
+            <section aria-label="知识与数据保护">
+              <h2>知识与数据保护</h2>
+              <p>
+                知识命中率 {outcomes.hitRate} · {outcomes.hits} 次命中 / {outcomes.searches} 次检索
+              </p>
+              <p>DLP 拦截 {outcomes.blocked} 次</p>
+              <small>统计团队助手检索和外发检查。选择模型或 Agent 后仅统计关联运行。</small>
+            </section>
+          )}
           {quality ? (
             <>
               <section>
                 <h2>异常请求</h2>
                 <CallList calls={calls.filter((c) => c.failure)} />
-              </section>
-              <section>
-                <h2>慢运行 · 按请求耗时</h2>
-                <CallList
-                  calls={calls
-                    .filter((c) => c.ms != null)
-                    .sort((a, b) => b.ms! - a.ms!)
-                    .slice(0, 10)}
-                />
               </section>
             </>
           ) : (
@@ -329,6 +443,7 @@ export function TeamWorkbench({ space }: { space: string }) {
               </section>
               <section>
                 <h2>缓存效率</h2>
+                <p>按调用时单价估算节省 {m.savings == null ? "—" : "¥" + m.savings.toFixed(6)}</p>
                 <button aria-pressed={!reuse} onClick={() => toggle(false)}>
                   请求命中率
                 </button>
@@ -374,7 +489,9 @@ export function TeamWorkbench({ space }: { space: string }) {
                     </div>
                   ))}
                 </div>
-                {selected != null && cells[selected].inRange && <CallList calls={cells[selected].calls} />}
+                {selected != null && cells[selected].inRange && (
+                  <HeatDetails slot={selected} calls={cells[selected].calls} close={() => choose(undefined)} />
+                )}
               </section>
               <section>
                 <h2>费用构成</h2>
@@ -391,6 +508,12 @@ export function TeamWorkbench({ space }: { space: string }) {
                 ))}
               </section>
             </>
+          )}
+          {(overview || quality) && (
+            <section>
+              <h2>慢运行 · 按请求耗时</h2>
+              <CallList calls={slow} />
+            </section>
           )}
           <section>
             <h2>全团队当前协作</h2>

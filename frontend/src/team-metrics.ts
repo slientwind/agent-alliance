@@ -11,6 +11,10 @@ export type Call = {
   input: number | null;
   cached: number | null;
   cost: number;
+  savings: number | null;
+  providerStatus: number | null;
+  source: string;
+  undisclosed: boolean;
   ms: number | null;
   ttft: number | null;
   duration: number | null;
@@ -44,6 +48,7 @@ export function metrics(calls: Call[]) {
     cached = 0,
     input = 0,
     cost = 0,
+    savings: number | null = null,
     successes = 0;
   for (const c of calls) {
     tokens += c.tokens ?? 0;
@@ -55,6 +60,7 @@ export function metrics(calls: Call[]) {
     }
     if (c.success) successes++;
     cost += c.cost;
+    if (c.savings != null) savings = (savings ?? 0) + c.savings;
     if (c.ttft != null) waits.push(c.ttft);
     if (c.duration != null) runs.set(c.run, c);
   }
@@ -62,6 +68,7 @@ export function metrics(calls: Call[]) {
   return {
     tokens,
     cost: cost / 1e6,
+    savings: savings == null ? null : savings / 1e6,
     requests: calls.length,
     hitRate: percent(hits, inputRequests),
     reuseRate: percent(cached, input),
@@ -96,4 +103,37 @@ export function heatmap(calls: Call[], days: number, now: number) {
     cell.calls.push(call);
   }
   return cells;
+}
+
+export type Signal = {
+  run: string;
+  agent: string | null;
+  at: string;
+  kind: "hit" | "miss" | "reviewed" | "signed" | "blocked";
+  total: number;
+};
+
+// Match review versions to their producing step. Search and egress events
+// belong to the run and can happen before its first billable request.
+export function qualityMetrics(signals: Signal[], calls: Call[], days: number, now: number, filtered: boolean) {
+  const runs = new Set(calls.map((c) => c.run));
+  const steps = new Set(calls.map((c) => c.run + "/" + c.agentId));
+  const count = { hit: 0, miss: 0, reviewed: 0, signed: 0, blocked: 0 };
+  for (const s of signals) {
+    const t = Date.parse(s.at);
+    if (t > now || dayNumber(t) <= dayNumber(now) - days) continue;
+    if (filtered && !(s.agent ? steps.has(s.run + "/" + s.agent) : runs.has(s.run))) continue;
+    count[s.kind] += s.total;
+  }
+  const reviewed = count.reviewed + count.signed,
+    searches = count.hit + count.miss;
+  return {
+    reviewed,
+    signed: count.signed,
+    acceptance: percent(count.signed, reviewed),
+    searches,
+    hits: count.hit,
+    hitRate: percent(count.hit, searches),
+    blocked: count.blocked,
+  };
 }

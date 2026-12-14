@@ -1,3 +1,4 @@
+import { Link, useLocation } from "react-router-dom";
 import { useEffect, useRef, useState } from "react";
 import {
   BookOpenText,
@@ -25,6 +26,7 @@ import type { WorkspacePage } from "./workspace-routes";
 import mark from "./assets/mark.svg";
 
 type Props = {
+  budget?: {space:string;text:string};
   collapsed: boolean;
   toggleCollapse: () => void;
   onNew: () => void;
@@ -64,6 +66,7 @@ export function WorkspaceSidebar(props: Props) {
     count,
     title,
   } = props;
+  const route = useLocation();
   const active = spaces.find((item) => item.id === space);
   const team = active?.kind === "team";
   const [mobile, setMobile] = useState(() => window.matchMedia("(max-width:700px)").matches);
@@ -169,6 +172,12 @@ export function WorkspaceSidebar(props: Props) {
           </div>
         ))}
       </nav>
+      {team && page === "team" && props.budget?.space === active.id && (
+        <Link className="rail-budget rail-label" to={{pathname:"/team/models",search:route.search}} onClick={close}>
+          本月 Token 预算
+          <small>{props.budget.text}</small>
+        </Link>
+      )}
       <div className="rail-footer">
         <button
           type="button"

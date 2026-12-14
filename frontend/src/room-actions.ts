@@ -50,25 +50,55 @@ export function changedLines(previous: string, current: string) {
   })).filter((row) => row.before !== row.after);
 }
 
-// A step coordinator is not a reviewer. Do not silently change permissions
-// or partially apply requests containing more than one responsibility.
-export function assignCoordinator(p: Project, actor: string, message: string, selected: string | null) {
-  const match =
-    /^(?:请)?(?:把|将)?(?:第\s*([1-9]\d*)\s*步的?)?(?:补件人|协调人)改(?:为|成|回)([^，,。！？!?\s]+)[。！!]?$/.exec(
+export function isPlanSuggestion(p: Project, actor: string, message: string) {
+  return (
+    p.collaboration &&
+    actor !== p.owner &&
+    ["brief", "plan"].includes(p.stage) &&
+    /^(?:请)?(?:把|将)?(?:第\s*[1-9]\d*\s*步的?)?(?:(?:补件人|协调人|(?:内容)?审核人)改|挂载|确认(?:分工并)?启动|(?:改为|改成|调整为)?(?:依次接力|分头汇总|独立分工))/.test(
       message.trim(),
-    );
-  if (!match) return;
+    )
+  );
+}
+
+// Match the whole instruction before resolving either role. An ambiguous
+// name, missing member or stale step must never produce a partial update.
+export function assignCoordinator(p: Project, actor: string, message: string, selected: string | null) {
+  const clauses = message
+    .trim()
+    .replace(/[。！!]$/, "")
+    .split(/\s*[,，]\s*/);
+  if (clauses.length > 2) return;
+  let assignee: string | undefined, reviewer: string | undefined, ordinal: string | undefined;
+  for (const clause of clauses) {
+    const supply =
+      /^(?:请)?(?:把|将)?(?:第\s*([1-9]\d*)\s*步的?)?(?:补件人|协调人)改(?:为|成|回)([^，,。！？!?\s]+)$/.exec(
+        clause,
+      );
+    const review = /^(?:请)?(?:把|将)?(?:内容)?审核人改(?:为|成|回)([^，,。！？!?\s]+)$/.exec(clause);
+    if (supply && !assignee) {
+      ordinal = supply[1];
+      assignee = supply[2];
+    } else if (review && !reviewer) reviewer = review[1];
+    else return;
+  }
   if (actor !== p.owner) throw new Error("只有发起人可以调整步骤分工。");
-  const step = Number(match[1] || selected || 1);
+  if (reviewer && p.stage !== "plan") throw new Error("请在分工草案中调整内容审核人。");
+  const step = Number(ordinal || selected || 1);
   if (!Number.isSafeInteger(step) || step < 1 || !p.plan?.nodes[step - 1])
     throw new Error("请先核对分工方案中的步骤。");
-  const people = p.participants.filter((m) => m.enabled && m.name === match[2]);
-  if (people.length !== 1) throw new Error("请在步骤详情中选择唯一的协调人。");
+  const resolve = (name: string) => {
+    const people = p.participants.filter((m) => m.enabled && m.name === name);
+    if (people.length !== 1) throw new Error("请在微调分工中选择唯一的任务成员。");
+    return people[0].id;
+  };
+  const prior = p.stepCoordinators?.find((c) => c.step === step);
   return {
     expected: p.revision,
     planVersion: p.planVersion,
     step,
-    assignee: people[0].id,
-    due: p.stepCoordinators?.find((c) => c.step === step)?.due ?? null,
+    assignee: assignee ? resolve(assignee) : (prior?.member ?? p.owner),
+    due: prior?.due ?? null,
+    ...(reviewer ? { contentReviewer: resolve(reviewer) } : {}),
   };
 }
