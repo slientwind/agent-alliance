@@ -1188,6 +1188,164 @@ try {
     await host.close();
     await supplier.close();
     console.log("checked parallel lookup, delegated receipt upload and downstream resumption");
+    // Use a separate local TLS listener so a refusal is known to precede any submitted request.
+    if (process.env.WORKBENCH_RETRY_PORT) {
+      const { createServer } = await import("node:https");
+      const { readFile } = await import("node:fs/promises");
+      const folder = process.env.WORKBENCH_TEST_TLS;
+      const port = Number(process.env.WORKBENCH_RETRY_PORT);
+      let hits = 0;
+      const server = createServer(
+        { key: await readFile(folder + "/key"), cert: await readFile(folder + "/cert") },
+        (req, res) => {
+          req.resume();
+          hits++;
+          res.writeHead(200, { "Content-Type": "application/json", Connection: "close" });
+          res.end(
+            JSON.stringify({
+              choices: [{ finish_reason: "stop", message: { role: "assistant", content: "库存核对完成" } }],
+              usage: { total_tokens: 16 },
+            }),
+          );
+        },
+      );
+      const listen = () =>
+        new Promise((resolve, reject) => {
+          server.once("error", reject);
+          server.listen(port, "127.0.0.1", () => {
+            server.off("error", reject);
+            resolve();
+          });
+        });
+      const stop = () => new Promise((resolve) => server.close(resolve));
+      try {
+        await listen();
+        const resource = await create(
+          "resources",
+          {
+            name: "断线恢复测试",
+            endpoint: "https://127.0.0.1:" + port + "/v1",
+            model: "fixture",
+            key: crypto.randomUUID(),
+            estimate: "0.2",
+          },
+          201,
+        );
+        const agent = await create(
+          "agents",
+          { name: "库存核对", instructions: "核对库存", resource: resource.id, resourceRevision: 1 },
+          201,
+        );
+        const trial = await create(
+          "agents/" + agent.id + "/validate",
+          { revision: 1, input: "核对", expected: "库存核对完成", authorizeOneCall: true },
+          200,
+        );
+        assert.equal(trial.status, "passed");
+        await create("agents/" + agent.id + "/publish", { revision: 1 });
+        await stop();
+        assert.equal(hits, 1);
+        const goal = "华东仓安全库存核查";
+        const job = await create(
+          "projects",
+          {
+            goal,
+            space: team.id,
+            collaboration: { members: [{ email: "he@example.test", role: "contributor" }] },
+          },
+          201,
+        );
+        const path = "projects/" + job.id;
+        const readJob = async () => (await admin.request.get("/api/" + path)).json();
+        await create(path + "/plan", {
+          expected: (await readJob()).revision,
+          brief: goal,
+          agents: [agent.id, ...ids.slice(1)],
+          agentRevisions: [1, 1, 1],
+          dependencies: [[], [], [1, 2]],
+        });
+        const owner = await open(admin);
+        const participant = await open(helper);
+        await owner.goto("/chat/" + job.id);
+        await owner.locator("#authorize-plan input[type=checkbox]").check();
+        await owner.locator("#authorize-plan button.primary").click();
+        const failed = owner.locator(".coord-map").getByText(/第 1 步 · 连接失败/);
+        await failed.waitFor({ timeout: 20000 });
+        await owner
+          .locator(".coord-map")
+          .getByText(/第 2 步 · 已完成/)
+          .waitFor();
+        const parked = await readJob();
+        assert.equal(parked.run.dispatchWaits[0].reason, "connection_failed");
+        assert.deepEqual(
+          parked.artifacts.map((a) => a.ordinal),
+          [2],
+        );
+        const endpoint = "/api/runs/" + parked.run.id + "/step-dispatch/recheck";
+        const data = {
+          step: 1,
+          waitRevision: parked.run.dispatchWaits[0].waitRevision,
+          expected: parked.run.controlRevision,
+        };
+        await participant.goto("/chat/" + job.id);
+        await participant
+          .locator(".coord-map")
+          .getByText(/第 1 步 · 连接失败/)
+          .click();
+        await participant.getByRole("region", { name: "步骤详情" }).waitFor();
+        assert.equal(await participant.getByRole("button", { name: "仅重试此步骤" }).count(), 0);
+        assert.equal(
+          (
+            await helper.request.post(endpoint, { data, headers: { "Idempotency-Key": crypto.randomUUID() } })
+          ).status(),
+          404,
+        );
+        assert.equal(await failed.locator("..").getAttribute("data-state"), "waiting");
+        assert.equal(await owner.locator('.coord-map [data-state="done"]').count(), 1);
+        await failed.click();
+        const panel = owner.getByRole("region", { name: "步骤详情" });
+        await panel.getByText("查看恢复影响").click();
+        await panel.getByText(/其他分支已完成的步骤：2/).waitFor();
+        await capture(owner, "retry");
+        await listen();
+        const sent = owner.waitForResponse((r) => r.url().endsWith(endpoint));
+        await panel.getByRole("button", { name: "仅重试此步骤" }).click();
+        const result = await sent;
+        assert.equal(result.status(), 202);
+        const key = result.request().headers()["idempotency-key"];
+        assert.ok(key);
+        const replay = await admin.request.post(endpoint, { data, headers: { "Idempotency-Key": key } });
+        assert.equal(replay.status(), 202);
+        await owner
+          .locator(".coord-progress")
+          .filter({ hasText: /3 \/ 3/ })
+          .waitFor({ timeout: 20000 });
+        await owner.reload();
+        await owner.getByText(/已申请单独重试第 1 步/).waitFor();
+        const finished = await readJob();
+        assert.equal(finished.stage, "review");
+        assert.equal(finished.run.id, parked.run.id);
+        assert.equal(finished.artifacts.find((a) => a.ordinal === 2).id, parked.artifacts[0].id);
+        assert.equal(finished.run.attempts.find((a) => a.step === 1).attempt, 2);
+        assert.equal(finished.run.attempts.find((a) => a.step === 2).attempt, 1);
+        assert.equal(finished.messages.filter((m) => m.body.includes("已申请单独重试第 1 步")).length, 1);
+        assert.equal(hits, 2);
+        assert.equal(
+          (
+            await admin.request.post(endpoint, { data, headers: { "Idempotency-Key": crypto.randomUUID() } })
+          ).status(),
+          409,
+        );
+        for (const tab of [owner, participant]) {
+          await tab.goto("/inbox");
+          await tab.waitForLoadState("networkidle");
+          await tab.close();
+        }
+        console.log("checked real connection refusal, owner-only step retry, replay, sibling reuse and history");
+      } finally {
+        if (server.listening) await stop();
+      }
+    }
   }
   assert.deepEqual(errors, []);
 } finally {

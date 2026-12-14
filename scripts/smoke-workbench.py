@@ -140,10 +140,13 @@ def main():
         temporal = container(7233, "--entrypoint", "temporal", "temporalio/auto-setup:1.28.1",
                              "server", "start-dev", "--ip", "0.0.0.0", "--headless")
         api = f"{HOST}:{free_port()}"
+        retry_port = free_port()
+        while api == f"{HOST}:{retry_port}":
+            retry_port = free_port()
         # Only ephemeral test configuration reaches the API and Worker.
         env = dict(PATH=os.environ["PATH"], HOME=os.environ["HOME"], COOKIE_SECURE="false",
                    DATABASE_URL=f"postgres://postgres:{password}@{database}/postgres?sslmode=disable&jit=off",
-                   API_ADDR=api, TEMPORAL_ADDR=temporal, AGENT_ALLOWED_HOSTS=model,
+                   API_ADDR=api, TEMPORAL_ADDR=temporal, AGENT_ALLOWED_HOSTS=f"{model},{HOST}:{retry_port}",
                    PROVIDER_CA_FILE=str(crt), BOOTSTRAP_TOKEN=secrets.token_hex(32),
                    RESOURCE_KEY=secrets.token_hex(32), WORKBENCH_TEST_PASSWORD=secrets.token_hex(24))
         api = "http://" + api
@@ -171,6 +174,7 @@ def main():
         subprocess.run(["node", "tests/team-workbench.mjs"], cwd=ROOT / "frontend", check=True,
                        env=dict(os.environ, SMOKE_ORIGIN=origin, WORKBENCH_TEST_DAG="1",
                                 WORKBENCH_FIXTURE_ENDPOINT="https://" + model + "/v1",
+                                WORKBENCH_RETRY_PORT=str(retry_port), WORKBENCH_TEST_TLS=str(folder),
                                 WORKBENCH_TEST_WORKER="1", WORKBENCH_TEST_PASSWORD=env["WORKBENCH_TEST_PASSWORD"]))
 
 

@@ -261,6 +261,10 @@ func TestStepDispatchWaitsPostgres(t *testing.T) {
 	retryKey := uuid.NewString()
 	recheck(input, retryKey, 202)
 	recheck(input, retryKey, 202)
+	var retryNotes int
+	if err := db.QueryRow(ctx, "select count(*) from messages where project_id=$1 and author=$2 and kind='system' and body like '已申请单独重试第 1 步%'", project, actor).Scan(&retryNotes); err != nil || retryNotes != 1 {
+		t.Fatalf("retry message count %d, err=%v", retryNotes, err)
+	}
 	advance(run, 1, false)
 	var next, unchanged int
 	if err := db.QueryRow(ctx, "select max(attempt_no) filter(where ordinal=1),max(attempt_no) filter(where ordinal=3) from invocations where run_id=$1", run).Scan(&next, &unchanged); err != nil || next != 2 || unchanged != 1 || calls.Load() != baseline+1 {

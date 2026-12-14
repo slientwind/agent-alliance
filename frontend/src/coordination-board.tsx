@@ -18,6 +18,8 @@ type Props = {
   mayDeliver: boolean;
   showPeople: () => void;
   refresh: () => Promise<void>;
+  dispatchBusy: boolean;
+  recheckDispatch: (step: number, revision: number) => void;
 };
 type StepStatus = {
   label: string;
@@ -25,6 +27,7 @@ type StepStatus = {
   action?: string;
   target?: string;
   done?: boolean;
+  waiting?: boolean;
 };
 
 function reveal(id: string) {
@@ -70,6 +73,7 @@ function stepStatus(
   ).find((r) => r.step === step);
   if (receipt)
     return {
+      waiting: true,
       label: receipt.unavailable ? "核对原依据" : "等原件",
       note: receipt.reason,
       ...(!receipt.unavailable && (receipt.canSubmit ?? user === p.owner)
@@ -87,6 +91,7 @@ function stepStatus(
   const wait = run.dispatchWaits?.find((w) => w.step === step);
   if (wait)
     return {
+      waiting: true,
       label:
         wait.reason === "connection_failed"
           ? "连接失败"
@@ -248,6 +253,8 @@ export function CollaborationBoard({
   mayReviewArtifact,
   mayDeliver,
   showPeople,
+  dispatchBusy,
+  recheckDispatch,
   refresh,
 }: Props) {
   const [params, setParams] = useSearchParams();
@@ -360,6 +367,7 @@ export function CollaborationBoard({
   const reusable = states.flatMap((state, index) =>
     state.done && !descendants.has(index + 1) ? [index + 1] : [],
   );
+  const retry = run?.canRecheckDispatch && run.dispatchWaits?.find(w => w.step === step && w.reason === "connection_failed");
   const status = states[step - 1],
     completed = states.filter((v) => v.done).length;
   const artifacts = p.artifacts.filter(
@@ -535,6 +543,7 @@ export function CollaborationBoard({
                         type="button"
                         key={i}
                         aria-pressed={i + 1 === step}
+                        data-state={states[i].waiting ? "waiting" : states[i].done ? "done" : undefined}
                         onClick={() => {
                           select(i + 1);
                           if (window.matchMedia("(max-width:680px)").matches)
@@ -615,7 +624,12 @@ export function CollaborationBoard({
                     (run?.attempts.some((a) => a.step === step) ? 1 : 0)}
                 </dd>
               </dl>
-              {status.action && status.target && (
+              {retry ? (
+                <button className="primary" disabled={busy || dispatchBusy}
+                  onClick={() => recheckDispatch(step, retry.waitRevision)}>
+                  仅重试此步骤
+                </button>
+              ) : status.action && status.target && (
                 <button type="button" onClick={() => { select(); reveal(status.target!); }}>
                   {status.action}
                 </button>

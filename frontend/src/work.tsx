@@ -204,6 +204,16 @@ export function Work({
       setBusy(false);
     }
   }
+  function recheckDispatch(step: number, waitRevision: number) {
+    const run = p.run;
+    if (busy || !run?.canRecheckDispatch ||
+        !run.dispatchWaits?.some(wait => wait.step === step && wait.waitRevision === waitRevision)) return;
+    void perform(() => api(
+      "runs/" + run.id + "/step-dispatch/recheck", "POST",
+      { step, expected: run.controlRevision, waitRevision },
+      { "Idempotency-Key": `dispatch-recheck/${run.id}/${run.controlRevision}/${step}/${waitRevision}` },
+    ));
+  }
   const pin = p.planningModel;
   const choices = models
     .filter((m) => m.operation === "text")
@@ -321,7 +331,7 @@ export function Work({
           </button>
         </article>;
       })}
-      {sharedTask && <CollaborationBoard key={"board/" + p.id + "/" + p.planVersion} project={p} user={user} sources={sources}
+      {sharedTask && <CollaborationBoard recheckDispatch={recheckDispatch} dispatchBusy={busy} key={"board/" + p.id + "/" + p.planVersion} project={p} user={user} sources={sources}
         openArtifact={openArtifact} mayReviewArtifact={mayReviewArtifact} mayDeliver={mayDeliver} showPeople={() => showOptions("people")} refresh={refresh} />}
       {p.run && (p.run.draftAvailable || drafts.length > 0) && ["queued", "running", "reconcile"].includes(p.run.status) && (
         <LiveDrafts drafts={drafts} />
@@ -987,11 +997,7 @@ export function Work({
           <p>{wait.name} v{wait.revision}。{wait.detail}</p>
           {p.run?.status === "running" && <p role="status">其他就绪步骤可继续。此步骤按原方案核对后续执行条件。</p>}
           {p.run?.canRecheckDispatch && (
-            <button disabled={busy} onClick={() => void perform(() => api(
-              "runs/" + p.run!.id + "/step-dispatch/recheck", "POST",
-              { step: wait.step, expected: p.run!.controlRevision, waitRevision: wait.waitRevision },
-              { "Idempotency-Key": `dispatch-recheck/${p.run!.id}/${p.run!.controlRevision}/${wait.step}/${wait.waitRevision}` },
-            ))}>{wait.reason === "connection_failed" ? "仅重试此步骤" : "核对执行条件"}</button>
+            <button disabled={busy} onClick={() => recheckDispatch(wait.step, wait.waitRevision)}>{wait.reason === "connection_failed" ? "仅重试此步骤" : "核对执行条件"}</button>
           )}
           {p.run?.dispatchAlternatives?.filter(option=>option.step===wait.step).map(option=><details key={option.agent}>
             <summary>改派给方案中的备用 Agent</summary>

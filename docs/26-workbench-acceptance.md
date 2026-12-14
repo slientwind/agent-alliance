@@ -6,9 +6,9 @@
 
 四个独立账号已在正式应用走通包材比价主流程。林岚改分工，许禾答复，陈序要求修改并复核，许禾谢绝第一次终审提名、接受第二次提名后签署，林岚从交付清单归档并创建可复用的助手草稿。模型由本地 HTTPS 服务提供固定文本。三步执行、局部重算、版本冻结、权限、幂等和知识归档均经真实 API、Worker、Temporal 与 PostgreSQL。
 
-**尚未达到 32 条全量通过。** 下表按实际证据标注。联调指对应操作走过正式前后端，组件指使用浏览器夹具或数据库专项测试，原型指仅验证浏览器演示状态。部分代表仍有未覆盖的断言。任意一行均不代表对线上模型、第三方系统或全部浏览器的保证。
+**尚未达到 32 条全量通过。** 24 条的主要操作已完成正式联调，7 条部分覆盖，1 条目前仅由原型演示。下表按实际证据标注。联调指对应操作走过正式前后端，组件指使用浏览器夹具或数据库专项测试，原型指仅验证浏览器演示状态。部分代表仍有未覆盖的断言。任意一行均不代表对线上模型、第三方系统或全部浏览器的保证。
 
-[桌面首页](uiux/previews/application/home-1440.jpg) · [手机首页](uiux/previews/application/home-390.jpg) · [分工方案](uiux/previews/application/plan-dark.jpg) · [步骤画布](uiux/previews/application/step-dark.jpg) · [微调分工](uiux/previews/application/roles-dark.jpg) · [知识资料](uiux/previews/application/knowledge-dark.jpg) · [跨域搜索](uiux/previews/application/search-dark.jpg) · [用量与预算](uiux/previews/application/usage-dark.jpg) · [表格对比与批注](uiux/previews/application/comparison.jpg) · [个人移交预览](uiux/previews/application/transfer.jpg) · [即时对话](uiux/previews/application/quick.jpg) · [核对补件](uiux/previews/application/receipt.jpg) · [团队总览](uiux/previews/application/team-dark.jpg)
+[桌面首页](uiux/previews/application/home-1440.jpg) · [手机首页](uiux/previews/application/home-390.jpg) · [分工方案](uiux/previews/application/plan-dark.jpg) · [步骤画布](uiux/previews/application/step-dark.jpg) · [微调分工](uiux/previews/application/roles-dark.jpg) · [知识资料](uiux/previews/application/knowledge-dark.jpg) · [跨域搜索](uiux/previews/application/search-dark.jpg) · [用量与预算](uiux/previews/application/usage-dark.jpg) · [表格对比与批注](uiux/previews/application/comparison.jpg) · [个人移交预览](uiux/previews/application/transfer.jpg) · [即时对话](uiux/previews/application/quick.jpg) · [核对补件](uiux/previews/application/receipt.jpg) · [单步重试](uiux/previews/application/retry.jpg) · [团队总览](uiux/previews/application/team-dark.jpg)
 
 ## 逐项记录
 
@@ -28,7 +28,7 @@
 | E2E-12 | 启动执行 | 联调。发起人勾选调用授权后启动，三步均产生成果。对话页已修复顶栏文字挤压。 |
 | E2E-13 | 分支隔离 | 联调与数据库。另建含检索的四步方案。检索无命中时，第 2 步报价答复等原件，第 3 步交期已完成，第 4 步汇总等前序。运行时另验释放执行槽。接力模式等待仍以原型与依赖测试为据。 |
 | E2E-14 | 步骤画布 | 联调。点击节点，刷新仍在方案 v3 的第 1 步。原型也验证直接进入步骤画布。 |
-| E2E-15 | 超时和重试 | 原型与数据库。演示只读超时、非发起人无重试、发起人重试。未对外部生产连接注入故障。 |
+| E2E-15 | 超时和重试 | 联调与数据库。原型演示超时。正式应用在模型请求发出前遇到本地端口拒绝连接。非发起人无操作入口，直接提交返回 404。恢复服务后由发起人从画布重试。第 1 步尝试号变为 2，第 2 步保留原成果和尝试号 1。刷新后仅一条重试记录，同键重放 202，旧待办换键重试 409。未向生产服务注入故障。 |
 | E2E-16 | 提问 | 联调。输入框选择同事、姓名提问、指定步骤与请求去重。步骤表单另有组件测试。 |
 | E2E-17 | 待办答复 | 联调。许禾分别从首页及待办页打开目标问题并答复。缺件场景下答复后仍有原件待办，未唤醒报价分支。 |
 | E2E-18 | 补件 | 联调。许禾从待办定位步骤与补件卡，手机刷新后表单可用。上传样例报价回函，选择原句，取消再确认。原运行进入待审核，答案含原句，交期成果 ID 未变且仅执行一次，旧链接提示待办已更新。未使用生产单据。 |
@@ -49,10 +49,10 @@
 
 ## 复跑与环境
 
-1. 准备 Go、Docker、Python 3、OpenSSL、Node.js、前端锁定依赖和 Playwright Chromium。仓库根目录运行 `python3 scripts/smoke-workbench.py`。脚本创建临时 pgvector 和 Temporal 容器，启动本地模型、API、Worker 和 Vite，发布四个测试 Agent，执行[四账号浏览器脚本](../frontend/tests/team-workbench.mjs)，结束后清理。设置 `WORKBENCH_PREVIEWS` 为绝对目录可保存上述十三张实屏。
+1. 准备 Go、Docker、Python 3、OpenSSL、Node.js、前端锁定依赖和 Playwright Chromium。仓库根目录运行 `python3 scripts/smoke-workbench.py`。脚本创建临时 pgvector 和 Temporal 容器，启动本地模型、API、Worker 和 Vite，发布四个常规测试 Agent 和一个用于验证断线恢复的 Agent，执行[四账号浏览器脚本](../frontend/tests/team-workbench.mjs)，结束后清理。设置 `WORKBENCH_PREVIEWS` 为绝对目录可保存上述十四张实屏。
 2. 按[仓库指南](../AGENTS.md)在 8417 端口启动原型，运行 `node frontend/tests/workbench-prototype.mjs`。不需要生产账号。该脚本操作同一浏览器内的演示身份。
 3. 正式应用分别在 1440×900、1024×768、768×900、390×844 检查首页、协作对话、待办、三类目录、知识、团队五页、账号和企业后台。原型使用 1440、1024 和 390 宽度，另含任务四个视图。录入内容均为测试样例。
 4. 执行 `npm --prefix frontend test`、`npm --prefix frontend run build` 和 `cd backend && go test ./...`。迁移对照单独设置 `ALLIANCE_MIGRATION_TEST_DATABASE`。在另一空白 pgvector 测试库设置 `ALLIANCE_LOOKUP_TEST_DATABASE`，运行 `go test -p 1 -count=1 ./internal/agentloop ./internal/bizconnectors ./internal/monitor ./internal/projects ./internal/identity ./internal/spaces ./internal/llmgateway ./internal/knowledge ./internal/knowledgesync ./internal/runtime`。数据库名以 `alliance_lookup_test` 开头。
-5. 使用开发服务器执行 `frontend/tests/` 下的 `space-switcher.mjs`、`vnext-navigation.mjs`、`conversation-team.mjs`、`knowledge-workbench.mjs`、`business-conversation.mjs`、`reply-actions.mjs` 和 `coordination-board.mjs`。将 `SMOKE_ORIGIN` 指向开发服务器，`VISUAL_EVIDENCE` 指向临时截图目录。
+5. 使用开发服务器执行 `frontend/tests/` 下的 `space-switcher.mjs`、`vnext-navigation.mjs`、`conversation-team.mjs`、`knowledge-workbench.mjs`、`business-conversation.mjs`、`reply-actions.mjs`。将 `SMOKE_ORIGIN` 指向开发服务器，`VISUAL_EVIDENCE` 指向临时截图目录。另从仓库根目录执行 `node frontend/tests/coordination-board.mjs`，该脚本自行启动 Vite 并选择空闲端口。
 
-复用已有数据的测试库曾出现等待信号冲突和超时，最终使用独立空库串行复验。并行构建时原型静态资源出现过连接重置，单独复跑检查通过。四个组件脚本曾在首屏超时，开发服务器就绪后单独复跑通过。联调脚本使用临时 Vite 缓存。一次文本导入断言早于文件读取完成，已等待编辑框重新可用后复验。复验发现手动资料入库后立即追问偶尔找不到引用，现已在入库事务中建立关键词索引。已有历史批注误被禁止解决的问题也已修正。前端 30 个单测、生产构建、Go 全量测试及迁移对照通过。前端有大于 500 kB 的构建包提示。未运行历史 TC-001 至 TC-080 全套、生产服务或实际外部写回。
+复用已有数据的测试库曾出现等待信号冲突和超时，最终使用独立空库串行复验。并行构建时原型静态资源出现过连接重置，单独复跑检查通过。四个组件脚本曾在首屏超时，开发服务器就绪后单独复跑通过。联调脚本使用临时 Vite 缓存。一次文本导入断言早于文件读取完成，已等待编辑框重新可用后复验。复验发现手动资料入库后立即追问偶尔找不到引用，现已在入库事务中建立关键词索引。已有历史批注误被禁止解决的问题也已修正。补件联调结束后曾因关闭浏览器取消仍在进行的项目读取，现等待待办页加载完成再关闭。前端 30 个单测、生产构建、Go 全量测试及迁移对照通过。前端有大于 500 kB 的构建包提示。未运行历史 TC-001 至 TC-080 全套、生产服务或实际外部写回。

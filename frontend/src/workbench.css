@@ -437,6 +437,18 @@
 .coord-level > svg {
   color: var(--brand);
 }
+.coord-map button[data-state="waiting"] {
+  background: var(--amber-soft);
+}
+.coord-map button[data-state="waiting"] span {
+  color: var(--amber);
+}
+.coord-map button[data-state="done"] {
+  background: var(--bg-active);
+}
+.coord-map button[data-state="done"] span {
+  color: var(--brand);
+}
 .coordination .wb-side {
   position: fixed;
   inset: 48px 0 0 auto;

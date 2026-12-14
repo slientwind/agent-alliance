@@ -1,6 +1,7 @@
 // Exercise the shipped React components at both breakpoints. The PostgreSQL
 // tests cover the matching API, membership checks and worker transitions.
 import assert from "node:assert/strict";
+import { fileURLToPath } from "node:url";
 import { chromium } from "playwright";
 import { createServer } from "vite";
 
@@ -17,6 +18,7 @@ const fixtureEntry = {
       import {createRoot} from "react-dom/client";
       import {CollaborationBoard} from "/src/coordination-board.tsx";
       import "/src/workspace.css";
+      import "/src/workbench.css";
       const root=createRoot(document.querySelector("main"));
       async function render(){
         const {project,user}=await window.fixture();
@@ -28,8 +30,9 @@ const fixtureEntry = {
   },
 };
 const server = await createServer({
+  root: fileURLToPath(new URL("../", import.meta.url)),
   plugins: [fixtureEntry],
-  server: { host: "127.0.0.1", port: 0 },
+  server: { host: "127.0.0.1", port: 0, strictPort: false },
   logLevel: "error",
 });
 await server.listen();
@@ -132,6 +135,8 @@ try {
     await page.goto(origin);
     const board = page.getByRole("region", { name: "任务协作看板" });
     const detail = board.getByRole("region", { name: "步骤详情" });
+    await board.locator('[data-state="waiting"]').filter({hasText:"报价助手"}).waitFor();
+    await board.locator('[data-state="done"]').first().waitFor();
     await board.getByRole("button", { name: /报价助手/ }).click();
     await detail.getByText("缺供应商回函", { exact: false }).waitFor();
     await board.getByLabel("关闭步骤").click();

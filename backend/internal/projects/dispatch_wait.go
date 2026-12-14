@@ -132,6 +132,9 @@ func RecheckStepDispatch(ctx context.Context, tx pgx.Tx, run, actor, key string,
 		if tag.RowsAffected() != 1 {
 			return web.Fail(409, "步骤尝试或重试权限已变化")
 		}
+		if err := Note(ctx, tx, project, "system", fmt.Sprintf("已申请单独重试第 %d 步，其他分支已完成的成果继续复用。", in.Step), actor); err != nil {
+			return err
+		}
 	}
 	if err = TouchRun(ctx, tx, run, project, state); err != nil {
 		return err
