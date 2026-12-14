@@ -67,7 +67,7 @@ try {
   assert.deepEqual(changes.get(knowledge + "gaps/gap/assignee"), { assigneeId: "person", expectedVersion: 4 });
   assert.deepEqual(changes.get(knowledge + "conflicts/conflict/resolution"), { resolution: "use_left", note: "按最新仓库制度执行", expectedVersion: 2 });
 
-  const library = page.getByRole("tab", { name: "知识库与雷达" });
+  const library = page.getByRole("tab", { name: "空间知识库" });
   await library.press("ArrowRight");
   await page.getByText("库存 ERP").waitFor();
   await page.getByRole("button", { name: "测试行权限连通" }).click();
@@ -76,7 +76,7 @@ try {
   await page.getByText("出库记录", { exact: true }).click();
   await page.getByText("sum(quantity)", { exact: true }).waitFor();
 
-  await page.getByRole("tab", { name: "术语口径与交付母版" }).click();
+  await page.getByRole("tab", { name: "术语口径与母版" }).click();
   await page.getByRole("button", { name: "新增术语" }).click();
   const form = page.getByRole("form", { name: "编辑术语口径" });
   await form.getByLabel("术语", { exact: true }).fill("出库及时率");

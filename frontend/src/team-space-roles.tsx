@@ -2,7 +2,7 @@ import { useEffect, useState, type FormEvent } from "react";
 import { api } from "./client";
 
 type SpaceRole = "space_admin" | "member";
-type SpaceMember = { id: string; name: string; role: SpaceRole };
+type SpaceMember = { id: string; name: string; role: SpaceRole; lead?: boolean };
 type Team = { id: string; name: string };
 
 export function TeamSpaceRoles({ teams }: { teams: Team[] }) {
@@ -36,7 +36,7 @@ export function TeamSpaceRoles({ teams }: { teams: Team[] }) {
     setError("");
     setNotice("");
     try {
-      await api(path + "/" + selected.id, "PUT", { role: data.get("role"), previous: selected.role, reason: data.get("reason") });
+      await api(path + "/" + selected.id, "PUT", { role: data.get("role"), previous: selected.role, lead: data.has("lead"), previousLead: members.find(m => m.lead)?.id || "", reason: data.get("reason") });
       setMembers(await api<SpaceMember[]>(path));
       form.reset();
       setNotice("空间角色已更新。");
@@ -72,6 +72,8 @@ export function TeamSpaceRoles({ teams }: { teams: Team[] }) {
         <option value="member">普通成员</option>
         <option value="space_admin">空间管理员</option>
       </select></label>
+      {selected.lead ? <p>当前团队负责人，降为成员将同时解除负责人身份。</p> :
+        <label><input name="lead" type="checkbox" />指定为团队负责人并替换原负责人（需选择空间管理员）</label>}
       <label>角色变更原因<input name="reason" maxLength={1000} required disabled={busy} /></label>
       <button disabled={busy}>保存空间角色</button>
     </form>}

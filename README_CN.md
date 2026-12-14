@@ -109,8 +109,16 @@
 
 ## 界面预览
 
-> 视觉与交互规范全面对标 **ChatGPT / Claude / Gemini**，采用暖灰白纸面 + 深墨绿强调色，原生支持 **浅色 / 深色双主题**、桌面与窄屏响应式自适应及 `⌘K` 全局命令面板。  
-> **无需安装，浏览器 1 秒体验完整交互**：**[打开在线交互 Demo](https://slientwind.github.io/agent-alliance/)**（离线单文件源码：[vnext-prototype.html](docs/uiux/vnext-prototype.html)）。
+[团队工作台交互原型](design-lab/workbench/index.html#home)展示从发起目标、多人分工到成果签署的完整路径。查看[本地启动方式](AGENTS.md)和[全站交互规范](docs/21-vnext-uiux-spec.md)。
+
+![团队工作台首页](docs/uiux/previews/workbench/home-light.jpg)
+
+[深色首页](docs/uiux/previews/workbench/home-dark.jpg) · [执行会话](docs/uiux/previews/workbench/task-light.jpg) · [团队运行分析](docs/uiux/previews/workbench/admin-dark.jpg)
+
+<details>
+<summary>扩展场景与旧版界面预览</summary>
+
+[在线单文件演示](https://slientwind.github.io/agent-alliance/)及[源码](docs/uiux/vnext-prototype.html)保留个人空间、企业治理与业务写回场景。
 
 <table align="center">
   <tr>
@@ -187,6 +195,8 @@
   </tr>
 </table>
 
+</details>
+
 ---
 
 ## 系统架构
@@ -243,6 +253,8 @@ docker compose --env-file .env.local \
 
 ---
 
+<a id="常见问题-faq"></a>
+
 ## 常见问题（FAQ）
 
 <details>
@@ -275,7 +287,7 @@ docker compose --env-file .env.local \
 | :--- | :--- |
 | **[vNext 产品方案与信息架构](docs/18-vnext-product-ia.md)** | 六大核心支柱、三级空间模型、L0–L2 自主分级与信息架构 |
 | **[vNext 技术架构演进规格](docs/20-vnext-technical-architecture.md)** | 空间隔离、混合检索与缺口雷达、业务语义层与 L2 幂等写回、事件唤醒、DLP 与回归体检 |
-| **[vNext 交互与视觉设计规范](docs/21-vnext-uiux-spec.md)** | 双主题 Design Tokens、空间切换器、知识与数据工作台规范及[离线交互原型](docs/uiux/vnext-prototype.html) |
+| **[vNext 交互与视觉设计规范](docs/21-vnext-uiux-spec.md)** | 统一双主题、任务与审签、资源目录、团队管理及[工作台原型](design-lab/workbench/index.html#home) |
 | **[vNext 专项调研增补](docs/19-vnext-research-addendum.md)** | 构建器、网关、协同、空间/RAG/语义层横向对照及 10 场景非技术员工可用性测试方案 |
 | **[代码 Review 与研发 TODO List](docs/22-vnext-roadmap-todo.md)** | 全栈基线追踪与 Phase 1–6 全量模块研发完成清单 |
 | **[全功能集中浏览器测试与验收规格书](docs/23-vnext-browser-test-plan.md)** | 覆盖 14 大测试域、80 条端到端浏览器验收用例（`TC-001`～`TC-080`） |

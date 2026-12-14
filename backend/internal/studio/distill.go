@@ -129,7 +129,7 @@ func distillSpec(brief string, tier llmgateway.Tier, operations []string) Spec {
 	}{
 		{[]string{"翻译", "translate", "translation"}, "翻译助手", "按目标语言和读者要求翻译，核对专有名词和语气。"},
 		{[]string{"会议", "纪要", "meeting", "minutes"}, "会议纪要助手", "整理讨论主题、明确决议和后续行动。"},
-		{[]string{"报价", "对账", "费用", "invoice", "quote", "reconcil"}, "业务核对助手", "核对明细与汇总，标出缺失项并给出追问清单。"},
+		{[]string{"报价", "比价", "对账", "费用", "invoice", "quote", "reconcil"}, "业务核对助手", "核对明细与汇总，标出缺失项并给出追问清单。"},
 		{[]string{"报告", "周报", "总结", "report", "summar"}, "报告整理助手", "梳理结论与根据，按要求汇总进展、问题与后续行动。"},
 		{[]string{"改写", "润色", "rewrite", "draft"}, "文稿助手", "按读者和语气要求整理文稿，保持事实与表述一致。"},
 	}

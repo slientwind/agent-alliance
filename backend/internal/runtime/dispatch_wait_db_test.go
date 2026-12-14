@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"encoding/pem"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -44,10 +45,19 @@ func TestStepDispatchWaitsPostgres(t *testing.T) {
 		t.Fatal(err)
 	}
 	var calls atomic.Int32
-	var duringRequest atomic.Bool
+	var duringRequest, holdNext atomic.Bool
+	entered, release := make(chan struct{}), make(chan struct{})
 	var revokedAgent string
 	provider := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		calls.Add(1)
+		if holdNext.Swap(false) {
+			close(entered)
+			select {
+			case <-release:
+			case <-r.Context().Done():
+				return
+			}
+		}
 		if duringRequest.Load() {
 			if _, err := db.Exec(r.Context(), "update agents set emergency=true where id=$1", revokedAgent); err != nil {
 				http.Error(w, "fixture update failed", http.StatusInternalServerError)
@@ -219,4 +229,112 @@ func TestStepDispatchWaitsPostgres(t *testing.T) {
 	if err != nil || state != "blocked" || waitCount != 0 || calls.Load() != 5 {
 		t.Fatalf("admitted attempt became a dispatch wait: state=%s waits=%d calls=%d err=%v", state, waitCount, calls.Load(), err)
 	}
+	// A real TCP refusal happens before the provider can receive the POST.
+	// Bring the same endpoint back and retry only the parked branch.
+	duringRequest.Store(false)
+	lookupTestSQL(t, ctx, db, "update agents set emergency=false where id=$1", agents[0])
+	run = newRun()
+	if err := a.EnableStepDispatchWaits(ctx, run); err != nil {
+		t.Fatal(err)
+	}
+	advance(run, 3, false)
+	baseline := calls.Load()
+	addr := provider.Listener.Addr().String()
+	provider.Close()
+	advance(run, 1, true)
+	var ticket, control int
+	err = db.QueryRow(ctx, `select w.wait_revision,r.control_revision from current_step_dispatch_waits w join runs r on r.id=w.run_id
+       join invocations i using(run_id,ordinal) where w.run_id=$1 and w.ordinal=1 and w.reason='connection_failed'
+       and i.status='not_dispatched' and not exists(select from spend where op_key=call_operation($1,1,1))`, run).Scan(&ticket, &control)
+	if err != nil {
+		t.Fatalf("failed connection was not parked: %v", err)
+	}
+	restored := httptest.NewUnstartedServer(provider.Config.Handler)
+	restored.Listener.Close()
+	restored.Listener, err = net.Listen("tcp", addr)
+	if err != nil {
+		t.Fatal(err)
+	}
+	restored.StartTLS()
+	defer restored.Close()
+	input := projects.DispatchRecheckInput{Step: 1, Expected: control, WaitRevision: ticket}
+	retryKey := uuid.NewString()
+	recheck(input, retryKey, 202)
+	recheck(input, retryKey, 202)
+	advance(run, 1, false)
+	var next, unchanged int
+	if err := db.QueryRow(ctx, "select max(attempt_no) filter(where ordinal=1),max(attempt_no) filter(where ordinal=3) from invocations where run_id=$1", run).Scan(&next, &unchanged); err != nil || next != 2 || unchanged != 1 || calls.Load() != baseline+1 {
+		t.Fatalf("retry attempts=%d sibling=%d calls=%d baseline=%d err=%v", next, unchanged, calls.Load(), baseline, err)
+	}
+
+	// Separate runs compete for one team slot across worker connections.
+	lookupTestSQL(t, ctx, db, "update spaces set parallel_step_limit=1 where id=(select space_id from projects where id=$1)", project)
+	firstRun, secondRun, thirdRun := newRun(), newRun(), newRun()
+	for _, id := range []string{firstRun, secondRun, thirdRun} {
+		if err := a.EnableStepDispatchWaits(ctx, id); err != nil {
+			t.Fatal(err)
+		}
+		lookupTestSQL(t, ctx, db, "insert into outbox(run_id,sent_at) values($1,now())", id)
+	}
+	holdNext.Store(true)
+	done := make(chan error, 1)
+	go func() { _, err := a.ExecuteStep(ctx, Step{firstRun, 1}); done <- err }()
+	defer func() {
+		select {
+		case <-release:
+		default:
+			close(release)
+		}
+	}()
+	select {
+	case <-entered:
+	case <-ctx.Done():
+		t.Fatal(ctx.Err())
+	}
+	advance(secondRun, 1, true)
+	advance(thirdRun, 1, true)
+	var queued, charged int
+	if err := db.QueryRow(ctx, `select count(*),(select count(*) from spend where run_id in($1,$2))
+        from space_dispatch_queue where run_id in($1,$2)`, secondRun, thirdRun).Scan(&queued, &charged); err != nil || queued != 2 || charged != 0 {
+		t.Fatalf("space queue=%d charged=%d err=%v", queued, charged, err)
+	}
+	close(release)
+	if err := <-done; err != nil {
+		t.Fatal(err)
+	}
+	advance(thirdRun, 1, true)
+	var wake receiptSignalCapture
+	if err := a.wakeSpaceStep(ctx, &wake); err != nil || wake.workflow != "run/"+secondRun || wake.signal != sourceReceiptPrefix+"1" {
+		t.Fatalf("expected oldest space ticket to wake, got %+v, %v", wake, err)
+	}
+	advance(secondRun, 1, false)
+	advance(thirdRun, 1, false)
+	if err := db.QueryRow(ctx, "select count(*) from space_dispatch_queue where run_id in($1,$2)", secondRun, thirdRun).Scan(&queued); err != nil || queued != 0 {
+		t.Fatalf("stale space tickets: %d %v", queued, err)
+	}
+
+	run = newRun()
+	if err := a.EnableStepDispatchWaits(ctx, run); err != nil {
+		t.Fatal(err)
+	}
+	lookupTestSQL(t, ctx, db, "insert into plan_tool_choices(project_id,plan_version,ordinal,selector,alternative,alternative_revision) values($1,2,2,1,$2,1)", project, agents[3])
+	lookupTestSQL(t, ctx, db, "insert into run_tool_choices(run_id,ordinal,choice) values($1,2,1)", run)
+	lookupTestSQL(t, ctx, db, "update agents set emergency=true where id=$1", agents[1])
+	advance(run, 2, true)
+	var alternate string
+	if err := db.QueryRow(ctx, "select agent_id,wait_revision from dispatch_text_alternatives where run_id=$1 and ordinal=2", run).Scan(&alternate, &ticket); err != nil || alternate != agents[3] {
+		t.Fatalf("pinned alternative=%q err=%v", alternate, err)
+	}
+	swap := projects.DispatchRecheckInput{Step: 2, Expected: 1, WaitRevision: ticket, Replacement: agents[0], ReplacementRevision: 1}
+	recheck(swap, uuid.NewString(), 409)
+	swap.Replacement = alternate
+	key = uuid.NewString()
+	recheck(swap, key, 202)
+	recheck(swap, key, 202)
+	advance(run, 2, false)
+	var used string
+	if err := db.QueryRow(ctx, "select agent_id from effective_run_nodes where run_id=$1 and ordinal=2", run).Scan(&used); err != nil || used != alternate {
+		t.Fatalf("effective executor=%q err=%v", used, err)
+	}
+
 }

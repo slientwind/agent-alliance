@@ -22,6 +22,7 @@ type Server struct {
 }
 
 type Space struct {
+	ParallelStepLimit int     `json:"parallelStepLimit"`
 	ID                string  `json:"id"`
 	Kind              string  `json:"kind"`
 	Slug              string  `json:"slug"`
@@ -39,6 +40,9 @@ func (s Server) Routes(mux *http.ServeMux, auth identity.Server) {
 	mux.Handle("GET /api/spaces/{id}", auth.Protect(false, s.detail))
 	mux.Handle("PUT /api/spaces/{id}", auth.Protect(false, s.configure))
 	mux.Handle("GET /api/spaces/{id}/members", auth.Protect(false, s.roster))
+	mux.Handle("GET /api/spaces/{id}/usage-summary", auth.Protect(false, s.usageSummary))
+	mux.Handle("GET /api/spaces/{id}/workbench", auth.Protect(false, s.workbench))
+	mux.Handle("PUT /api/spaces/{id}/routing", auth.Protect(false, s.setRouting))
 	s.publicationRoutes(mux, auth)
 }
 
@@ -59,7 +63,7 @@ func (s Server) roster(w http.ResponseWriter, r *http.Request, actor identity.Me
 	return web.JSON(w, 200, result)
 }
 
-const fields = `s.id,s.kind,s.slug,s.name,s.description,
+const fields = `s.parallel_step_limit,s.id,s.kind,s.slug,s.name,s.description,
 	case when scope.role='guest' then '' else s.custom_instructions end,
 	s.team_id,case when scope.role<>'guest' then s.default_template_id end,scope.role,s.revision`
 
@@ -111,13 +115,17 @@ func (s Server) detail(w http.ResponseWriter, r *http.Request, actor identity.Me
 }
 
 type settingsInput struct {
-	Name         string `json:"name"`
-	Description  string `json:"description"`
-	Instructions string `json:"customInstructions"`
-	Expected     int    `json:"expectedVersion"`
+	ParallelStepLimit *int   `json:"parallelStepLimit"`
+	Name              string `json:"name"`
+	Description       string `json:"description"`
+	Instructions      string `json:"customInstructions"`
+	Expected          int    `json:"expectedVersion"`
 }
 
 func (in *settingsInput) validate() error {
+	if in.ParallelStepLimit != nil && (*in.ParallelStepLimit < 1 || *in.ParallelStepLimit > 128) {
+		return web.Fail(422, "空间并发步骤上限须在 1 到 128 之间")
+	}
 	in.Name = strings.TrimSpace(in.Name)
 	in.Description = strings.TrimSpace(in.Description)
 	in.Instructions = strings.TrimSpace(in.Instructions)
@@ -179,8 +187,8 @@ func (s Server) configure(w http.ResponseWriter, r *http.Request, actor identity
 		if *role != "space_admin" {
 			return web.Fail(403, "需要空间管理权限")
 		}
-		err = tx.QueryRow(ctx, `update spaces set name=$2,description=$3,custom_instructions=$4,revision=revision+1
-			where id=$1 and revision=$5 returning revision`, id, in.Name, in.Description, in.Instructions, in.Expected).
+		err = tx.QueryRow(ctx, `update spaces set name=$2,description=$3,custom_instructions=$4,parallel_step_limit=coalesce($6,parallel_step_limit),revision=revision+1
+			where id=$1 and revision=$5 returning revision`, id, in.Name, in.Description, in.Instructions, in.Expected, in.ParallelStepLimit).
 			Scan(&revision)
 		if errors.Is(err, pgx.ErrNoRows) {
 			return web.Fail(409, "空间设置已变化，请刷新后再保存")

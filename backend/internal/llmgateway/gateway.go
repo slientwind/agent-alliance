@@ -91,6 +91,16 @@ func (g Gateway) Call(ctx context.Context, actor CallIdentity, in Request) (Rout
 	if err != nil {
 		return RoutedResult{}, err
 	}
+	if actor.RunID != "" && in.Tier == Default {
+		if catalog, ok := g.Catalog.(interface {
+			RunModels(context.Context, string, []Candidate) ([]Candidate, error)
+		}); ok {
+			models, err = catalog.RunModels(ctx, actor.RunID, models)
+			if err != nil {
+				return RoutedResult{}, err
+			}
+		}
+	}
 	order := modelOrder(models, actor.OperationKey)
 	preferred := ""
 	if len(order) != 0 {
@@ -140,7 +150,7 @@ func (g Gateway) Call(ctx context.Context, actor CallIdentity, in Request) (Rout
 		}
 		key := operationKey(actor.OperationKey, model.ModelID)
 		fresh, err := g.Budget.Reserve(ctx, Reservation{
-			OperationKey: key, TeamID: actor.TeamID, MemberID: actor.MemberID, PriceID: model.PriceVersion, Tier: in.Tier, Estimate: estimate,
+			OperationKey: key, RunID: actor.RunID, TeamID: actor.TeamID, MemberID: actor.MemberID, PriceID: model.PriceVersion, Tier: in.Tier, Estimate: estimate,
 		})
 		if err != nil || !fresh {
 			done, cancel := context.WithTimeout(context.WithoutCancel(ctx), 3*time.Second)

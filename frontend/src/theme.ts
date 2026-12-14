@@ -5,7 +5,8 @@ export const themeKey = "alliance.theme";
 export function readTheme(storage?: Pick<Storage, "getItem">): Theme {
   try {
     const saved = (storage ?? window.localStorage).getItem(themeKey);
-    return saved === "dark" ? "dark" : "light";
+    if (saved === "light" || saved === "dark") return saved;
+    return typeof window !== "undefined" && window.matchMedia?.("(prefers-color-scheme: dark)").matches ? "dark" : "light";
   } catch {
     return "light";
   }

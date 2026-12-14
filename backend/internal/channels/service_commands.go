@@ -317,6 +317,9 @@ func (f Feishu) reviewMessage(ctx context.Context, tx pgx.Tx, actor, project, ki
 				break
 			}
 			switch t.Kind {
+			case "question", "reply", "dispatch", "receipt", "handoff":
+				label, _ := taskLocation(t)
+				lines = append(lines, label+" · "+t.Name)
 			case "distribution":
 				lines = append(lines, "交付分发受限 · 请在网页核对资料撤权影响")
 			case "mutation":

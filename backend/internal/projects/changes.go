@@ -81,6 +81,7 @@ func (edit slideEdit) replace(base string) (string, error) {
 func (s Server) startChange(w http.ResponseWriter, r *http.Request, u identity.Member) error {
 	var in struct {
 		Version, Expected    int
+		Instruction          string
 		AuthorizeOneCall     bool
 		Replacement, Excerpt string
 		Slide                *slideEdit
@@ -99,6 +100,15 @@ func (s Server) startChange(w http.ResponseWriter, r *http.Request, u identity.M
 	}
 	artifact, feedback := r.PathValue("artifact"), r.PathValue("feedback")
 	signature := fmt.Sprintf("change/%s/%s/%d/%d/%q/%q", artifact, feedback, in.Version, in.Expected, in.Replacement, in.Excerpt)
+	if feedback == "" {
+		in.Instruction = strings.TrimSpace(in.Instruction)
+		if in.Instruction == "" || len([]rune(in.Instruction)) > 4000 || in.Expected != 0 || in.SourceAssessment != "" || in.Replacement != "" || in.Excerpt != "" || in.Slide != nil || in.ImageRegion != nil {
+			return web.Fail(422, "请指定当前成果和 1 至 4000 字的修改意见")
+		}
+		signature += fmt.Sprintf("/instruction/%q", in.Instruction)
+	} else if in.Instruction != "" {
+		return web.Fail(422, "已有反馈请沿用原修改意见")
+	}
 	if in.SourceAssessment != "" {
 		signature += "/source-assessment/" + in.SourceAssessment
 	}
@@ -130,6 +140,29 @@ func (s Server) startChange(w http.ResponseWriter, r *http.Request, u identity.M
 		}
 		if err != pgx.ErrNoRows {
 			return err
+		}
+		if feedback == "" {
+			var canReview, current, pending bool
+			if err = tx.QueryRow(ctx, `select content_review_allowed(a.project_id,m.member_id),a.current_version=$4,exists(select from feedback f where f.artifact_id=a.id and f.state in ('required','investigate','verification'))
+   from artifacts a join project_members m on m.project_id=a.project_id join runs original on original.id=a.run_id
+   join projects p on p.id=a.project_id and p.plan_version=original.plan_version
+   where a.project_id=$1 and a.id=$2 and m.member_id=$3 and distribution_readable(a.id,a.current_version,$3)`, p.ID, artifact, u.ID, in.Version).Scan(&canReview, &current, &pending); err != nil {
+				return err
+			}
+			if !canReview || p.SpaceKind != "team" {
+				return web.Fail(403, "请由团队任务审核人发起修改")
+			}
+			if !current || pending || p.Stage != "review" {
+				return web.Fail(409, "成果已更新或仍有待处理意见，请重新核对")
+			}
+			feedback, err = createFeedback(ctx, tx, p, artifact, u.ID, in.Version, canReview, "change", "", in.Instruction)
+			if err != nil {
+				return err
+			}
+			in.Expected = 1
+			if err = Note(ctx, tx, p.ID, "system", fmt.Sprintf("已按审核意见发起 v%d 局部修订。", in.Version), u.ID); err != nil {
+				return err
+			}
 		}
 		var allowed, admitted bool
 		var tool, state, original, lookupPhase string

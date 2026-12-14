@@ -50,10 +50,11 @@ import {
   type HistoryView,
 } from "./conversation-history";
 import type { FeedbackDraft } from "./feedback";
-import type { PlanDraft } from "./plan-editor";
+import { arrangeDraft, assignCoordinator, questionFor } from "./room-actions";
+import { currentPlan, type PlanDraft } from "./plan-editor";
 import type { RevisionDraft } from "./artifact-editor";
 import { AgentPicker } from "./agent-picker";
-import { recommendedAgents } from "./capability-match";
+import { recommendedAgents, suggestTeamPlan } from "./capability-match";
 import { isPictureName } from "./attachment-data";
 import { BudgetPanel } from "./budget";
 import { ProjectAgentGrants } from "./project-agent-grants";
@@ -77,6 +78,10 @@ import { PresenceStack, type OnlineMember } from "./presence-stack";
 import { chatPath, pageFromPath, projectFromPath, studioDraftFromPath, workspacePage } from "./workspace-routes";
 import "./style.css";
 import "./workspace.css";
+import "./workbench.css";
+import { KnowledgePicker, WorkbenchHome, prompts, useTodos } from "./workbench-home";
+import { themeKey } from "./theme";
+const TeamWorkbench = lazy(() => import("./team-workbench").then(({ TeamWorkbench }) => ({ default: TeamWorkbench })));
 const TaskDirectory = lazy(() => import("./task-directory").then(({ TaskDirectory }) => ({ default: TaskDirectory })));
 const Work = lazy(() => import("./work").then(({ Work }) => ({ default: Work })));
 const ConversationActivity = lazy(() => import("./conversation-activity").then(({ ConversationActivity }) => ({ default: ConversationActivity })));
@@ -156,15 +161,32 @@ function App() {
   const current = useRef("");
   const [dialogPanel, setDialogPanel] = useState("");
   const [commandsOpen, setCommandsOpen] = useState(false);
-  const [canvasTarget, setCanvasTarget] = useState("");
+  const [canvasVersion, setCanvasVersion] = useState(0);
+  const revisionKey = useRef<{ signature: string; key: string } | null>(null);
+  const [inboxArtifact, setCanvasTarget] = useState("");
+  const canvasParams = new URLSearchParams(route.search);
+  const linkedArtifact = canvasParams.get("artifact");
+  const canvasTarget = linkedArtifact || (canvasParams.has("task") ? inboxArtifact : "");
+  const linkedVersion = Number(canvasParams.get("version"));
+  function showCanvas(id = "", version?: number) {
+    setCanvasTarget("");
+    setCanvasFocus(undefined);
+    setCitationTarget(undefined);
+    const params = new URLSearchParams();
+    if (id) {
+      params.set("artifact", id);
+      if (version) params.set("version", String(version));
+    }
+    navigate({ pathname: route.pathname, search: params.toString() }, { replace: !!canvasTarget });
+  }
   const [citationTarget, setCitationTarget] = useState<KnowledgeCitation>();
   const [canvasFocus, setCanvasFocus] = useState<{ comment: string; version: number }>();
   const routePanel = pageFromPath(route.pathname);
   const panel = dialogPanel || routePanel;
-  const [collapsed, setCollapsed] = useState(() => window.matchMedia("(max-width: 1023px)").matches);
+  const [collapsed, setCollapsed] = useState(false);
   useEffect(() => {
     const width = window.matchMedia("(max-width: 1023px)");
-    const onResize = (e: MediaQueryListEvent) => setCollapsed(e.matches);
+    const onResize = () => setCollapsed(false);
     width.addEventListener("change", onResize);
     return () => width.removeEventListener("change", onResize);
   }, []);
@@ -189,6 +211,16 @@ function App() {
     return () => window.removeEventListener("popstate", closeDialog);
   }, []);
   const [theme, setTheme] = useState<Theme>(readTheme);
+  useEffect(() => {
+    const sync = (event: StorageEvent) => {
+      if (event.key && event.key !== themeKey) return;
+      const value = readTheme();
+      document.documentElement.dataset.theme = value;
+      setTheme(value);
+    };
+    window.addEventListener("storage", sync);
+    return () => window.removeEventListener("storage", sync);
+  }, []);
   function toggleTheme() {
     const next = theme === "light" ? "dark" : "light";
     applyTheme(next, document.documentElement);
@@ -227,6 +259,7 @@ function App() {
   const [spaces, setSpaces] = useState<SpaceOption[]>([]);
   const [spaceRevision, setSpaceRevision] = useState(0);
   const [space, setSpace] = useState("");
+  const todos = useTodos(user ? space : "", p?.revision);
   const scope = spaces.find(item => item.id === (p?.spaceId || space));
   const selectableSpaces = spaces.filter(item => item.kind !== "commons" && item.role !== "guest");
   const draftKey = space ? "space:" + space : "";
@@ -273,11 +306,12 @@ function App() {
   const inviteDrafts = useProjectDrafts<Invite[]>();
   const invites = inviteDrafts.items[draftKey] ?? [];
   const setInvites = (next: Invite[]) => inviteDrafts.change(draftKey, next.length ? next : undefined);
-  const [arrangement, setArrangement] = useState<Arrangement>("chain");
+  const [arrangement, setArrangement] = useState<Arrangement>("independent");
   const effectiveArrangement = arrangement === "merge" && pickedAgents.length < 3 ? "chain" : arrangement;
   const [quickChat, setQuickChat] = useState(false);
   const teamLaunch = !p && scope?.kind === "team" && !quickChat && !studioAssistant && !(externalPicker?.project === "" && externalPicker.choice);
   const collaboration = p ? !!p.collaboration : teamLaunch;
+  const asking = useRef<{ signature: string; key: string } | null>(null);
   const kickoffRequest = useRef<{ signature: string; key: string } | null>(null);
   const hasPicks = pickedAgents.length > 0;
   const studioTeam = studioAssistant && studioAssistant.scope !== "enterprise" ? studioAssistant.team : "";
@@ -295,7 +329,7 @@ function App() {
   const selectedTeamsAvailable = pickedAgents.every((agent) =>
     teams?.some((t) => t.id === agent.team),
   );
-  const teamSelect = useRef<HTMLSelectElement>(null);
+  const focusTeamOnReturn = useRef(false);
   const multipleDestinations = scope?.kind !== "team" && !p && !hasPicks && (teams?.length ?? 0) > 1;
   const [deliveryReceipt, setDeliveryReceipt] = useState("");
   const sessionMember = useRef("");
@@ -352,11 +386,11 @@ function App() {
   const feedbackDrafts = useRef(new Map<string, Map<string, FeedbackDraft>>());
   const positions = useRef(new Map<string, number>());
   const recent = useRef<string[]>([]);
-  const restore = useRef<{ id: string; task?: ReviewTask } | null>(null);
+  const restore = useRef<{ id: string; task?: ReviewTask; anchor?: string } | null>(null);
   const [historyQuery, setHistoryQuery] = useState("");
   const [grantQuery, setGrantQuery] = useState("");
   const [budgetQuery, setBudgetQuery] = useState("");
-  const [inbox, setInbox] = useState<HistoryView>(() => routePanel === "history" ? "review" : "recent");
+  const [inbox, setInbox] = useState<HistoryView>("review");
   useEffect(() => {
     if (routePanel === "history") setInbox("review");
   }, [routePanel]);
@@ -366,9 +400,9 @@ function App() {
   const hasPicture = files.some(({ file }) => isPictureName(file.name));
   const recommendations = useMemo(
     () => !p && !hasPicks && !panel
-      ? recommendedAgents(draft, agents.filter(agent => !!(agent.publishedVision || agent.publishedImageEdit) === hasPicture), teams?.map(team => team.id) ?? [])
+      ? recommendedAgents(draft, agents.filter(agent => (scope?.kind !== "team" || scope.teamId === agent.team) && !!(agent.publishedVision || agent.publishedImageEdit) === hasPicture), teams?.map(team => team.id) ?? [])
       : [],
-    [agents, draft, hasPicks, hasPicture, p, panel, teams],
+    [agents, draft, hasPicks, hasPicture, p, panel, teams, scope],
   );
   const outlineFile = files.find((f) => f.outline);
   function keepFiles(project: string, items: Attachment[]) {
@@ -438,7 +472,7 @@ function App() {
       setRevisions({});
       positions.current.clear();
       recent.current = [];
-      setInbox("recent");
+      setInbox("review");
       setHistoryQuery("");
       setBudgetQuery("");
       setGrantQuery("");
@@ -536,14 +570,14 @@ function App() {
         current.current = id;
         recent.current = [id];
         const anchor = reviewAnchor(entry.searchParams.get("task"));
-        if ((entry.hash && !mutationAnchor(entry.hash)) || entry.searchParams.has("task")) {
+        if ((entry.hash && !mutationAnchor(entry.hash)) || (entry.searchParams.has("task") && !anchor)) {
           navigateRef.current(chatPath(id), { replace: true });
         }
         if (anchor) {
           try {
             const tasks = await api<ReviewTask[]>("projects/review-inbox?project=" + encodeURIComponent(id));
             const task = tasks.find((item) => item.project === id && taskAnchor(item) === anchor);
-            if (task) restore.current = { id, task };
+            if (task || /^(?:question|receipt|dispatch|handoff)-/.test(anchor)) restore.current = { id, task, anchor };
             else setErr("这条待办已更新。请查看当前项目状态，或重新打开成果待办。");
           } catch (e) {
             setErr((e as Error).message);
@@ -619,8 +653,8 @@ function App() {
     current.current = id;
     const currentMutation = id && chatPath(id) === location.pathname && mutationAnchor(location.hash);
     const anchor = task?.kind === "mutation" ? taskAnchor(task) : task ? "" : currentMutation;
-    const hash = anchor ? "#" + anchor : "";
-    if (!keepPage && (chatPath(id) !== location.pathname || location.hash !== hash)) navigateRef.current(chatPath(id) + hash);
+    const hash = anchor ? "#" + anchor : task && reviewAnchor(taskAnchor(task)) ? "?task=" + taskAnchor(task) : "";
+    if (!keepPage && (chatPath(id) !== location.pathname || location.search + location.hash !== hash)) navigateRef.current(chatPath(id) + hash);
     restore.current = { id, task };
     if (id) recent.current = [id, ...recent.current.filter((x) => x !== id)];
     ++pending.current;
@@ -640,8 +674,9 @@ function App() {
   function switchSpace(id: string) {
     if (busy || id === space || !selectableSpaces.some(item => item.id === id)) return;
     setSpace(id);
+    setCommandsOpen(false);
     setQuickChat(false);
-    setArrangement("chain");
+    setArrangement("independent");
     pickAgents([]);
     setStudioPicker(undefined);
     setExternalPicker(undefined);
@@ -654,9 +689,9 @@ function App() {
   useEffect(() => {
     const path = route.pathname.replace(/\/+$/, "");
     const id = projectFromPath(route.pathname, route.hash);
-    if (!user || (path !== "/chat" && !id) || id === current.current) return;
-    void selectRef.current(id);
-  }, [route.pathname, route.hash, user]);
+    if (loading || !user || (path !== "/chat" && !id) || id === current.current) return;
+    void selectRef.current(id, undefined, undefined, true);
+  }, [route.pathname, route.hash, user, loading]);
   const visibleProject = p?.id;
   const [streamInterrupted, setStreamInterrupted] = useState(false);
   const [sourcesRevision, setSourcesRevision] = useState(0);
@@ -676,8 +711,12 @@ function App() {
       return;
     }
     if (request.task?.kind === "mutation") return;
-    if (request.task) {
-      const target = document.getElementById(taskAnchor(request.task));
+    if (request.task?.kind === "review" && document.getElementById(taskAnchor(request.task))) {
+      setCanvasTarget(request.task.subject);
+      setCanvasFocus({ comment: "", version: request.task.version });
+    }
+    if (request.task || request.anchor) {
+      const target = document.getElementById(request.task ? taskAnchor(request.task) : request.anchor!);
       if (!target)
         setErr("这条待办已更新。请查看当前项目状态，或重新打开成果待办。");
       else {
@@ -1007,6 +1046,121 @@ function App() {
     setErr("");
     try {
       if (p) {
+        if (!hasFiles && !p.collaboration && p.spaceKind === "team" && /^升级为多人协作(?:分工)?[。！!]?$/.test(draft.trim())) {
+          await api("projects/" + p.id + "/collaboration", "POST", { expected: p.revision });
+          drafts.current.delete(p.id);
+          if (current.current === p.id) setDraft("");
+          await refresh();
+          return;
+        }
+        if (p.collaboration && !hasFiles) {
+          if (/^(?:请)?(?:把|将)?本次.{0,32}沉淀(?:为|成)团队\s*Agent[。！!]?$/i.test(draft.trim())) {
+            if (p.owner !== user!.id || p.stage !== "delivered" || p.run?.status !== "completed")
+              throw new Error("请由发起人在交付完成后沉淀团队 Agent。");
+            const result = await api<{ id: string }>("studio/from-run", "POST", { run: p.run.id });
+            drafts.current.delete(p.id);
+            if (current.current === p.id) {
+              setDraft("");
+              navigate("/agents/studio/" + encodeURIComponent(result.id));
+            }
+            return;
+          }
+          const params = new URLSearchParams(route.search);
+          const selected = params.get("step");
+          if (selected && params.get("plan") !== String(p.planVersion)) throw new Error("方案已更新，请重新选择步骤。");
+          const assignment = assignCoordinator(p, user!.id, draft, selected);
+          if (assignment) {
+            await api("projects/" + p.id + "/steps/assign", "POST", assignment);
+            drafts.current.delete(p.id);
+            if (current.current === p.id) setDraft("");
+            await refresh();
+            return;
+          }
+          const question = questionFor(p, user!.id, draft, selected);
+          if (question) {
+            const signature = JSON.stringify([p.id, question.planVersion, question.step, question.assignee, question.question]);
+            if (asking.current?.signature !== signature) asking.current = { signature, key: crypto.randomUUID() };
+            await api("projects/" + p.id + "/steps/ask", "POST", question, { "Idempotency-Key": asking.current.key });
+            asking.current = null;
+            drafts.current.delete(p.id);
+            if (current.current === p.id) setDraft("");
+            await refresh();
+            return;
+          }
+          if (p.owner === user!.id && ["brief", "plan"].includes(p.stage)) {
+            const next = arrangeDraft(planDrafts[p.id] ?? currentPlan(p), draft);
+            if (next) {
+              if (!planDrafts[p.id] && !p.stepCoordinators?.some(c => c.assigned || !!c.due) && !p.stepQuestions?.some(q=>!q.answer) && p.plan && !p.workflowTemplate && !p.deliveryCoverage && next.steps.every(s => !s.lookup)) {
+                await api("projects/" + p.id + "/plan", "POST", {
+                  expected: p.revision, brief: next.brief,
+                  agents: next.steps.map(s => s.agent), agentRevisions: next.steps.map(s => s.revision),
+                  dependencies: next.steps.map(s => s.inputs.map(key => next.steps.findIndex(parent => parent.key === key) + 1)),
+                  sources: Object.entries(next.documents).map(([id, version]) => ({ id, version })),
+                  preferences: Object.entries(next.rules).map(([id, revision]) => ({ id, revision })),
+                });
+                await refresh();
+              } else {
+                updatePlanDraft(p.id, next);
+                requestAnimationFrame(() => document.getElementById("coordination-plan")?.scrollIntoView({ block: "center" }));
+              }
+              drafts.current.delete(p.id);
+              if (current.current === p.id) setDraft("");
+              return;
+            }
+            if (/^确认(?:分工并)?启动[。！!]?$/.test(draft.trim())) {
+              const form = document.querySelector<HTMLFormElement>("#authorize-plan");
+              if (!form || planDrafts[p.id]) throw new Error("请先保存分工，核对本版费用与调用次数。");
+              form.scrollIntoView({ block: "center" });
+              const button = form.querySelector<HTMLButtonElement>("button.primary");
+              if (!button || button.disabled || !form.reportValidity()) throw new Error("请先核对当前版本的费用与调用授权。");
+              button.click();
+              setDraft("");
+              return;
+            }
+          }
+          if (/^(?:核对无误[，, ]*)?审核通过[。！!]?$/.test(draft.trim())) {
+            if (!canvasArtifact || !(p.canReviewContent ?? p.canReview) || p.stage !== "review" || canvasVersion !== canvasArtifact.version)
+              throw new Error("请由审核人在当前版本成果画布中核对后通过。");
+            const approve = document.querySelector<HTMLButtonElement>(".artifact-canvas [data-action=approve]");
+            if (!approve || approve.disabled) throw new Error("此版本尚有待处理事项或已审核。");
+            approve.click();
+            drafts.current.delete(p.id);
+            setDraft("");
+            return;
+          }
+          if (/^确认签署交付当前版本[。！!]?$/.test(draft.trim())) {
+            const confirm = document.querySelector<HTMLButtonElement>("#deliver-" + p.revision);
+            if (!confirm || p.reviewer !== user!.id || (canvasArtifact && canvasVersion !== canvasArtifact.version))
+              throw new Error("仅最终确认人可在全部审核通过后签署当前版本。");
+            confirm.scrollIntoView({block:"center"});
+            confirm.focus();
+            drafts.current.delete(p.id);
+            setDraft("");
+            return;
+          }
+          const instruction = draft.trim().match(/^(?:要求修改[：:]|请按|请将|请改为|请补充)/);
+          if ((p.canReviewContent ?? p.canReview) && p.stage === "review" && instruction && (canvasTarget || instruction[0].startsWith("要求修改"))) {
+            const target = p.artifacts.find(a => a.id === canvasTarget);
+            if (!target || target.draftBlock || !target.reviewNotesReadable || canvasVersion !== target.version)
+              throw new Error("请先打开要退回的当前成果，历史版本只读。");
+            const body = draft.trim().replace(/^要求修改[：:]/, "").trim();
+            if (!body) throw new Error("请填写修改意见。");
+            const signature = JSON.stringify([p.id, target.id, target.version, body]);
+            if (revisionKey.current?.signature !== signature) revisionKey.current = { signature, key: crypto.randomUUID() };
+            await api(`projects/${p.id}/artifacts/${target.id}/revision-request`, "POST", {
+              version: target.version, instruction: body, authorizeOneCall: true,
+            }, { "Idempotency-Key": revisionKey.current.key });
+            revisionKey.current = null;
+            drafts.current.delete(p.id);
+            if (current.current === p.id) {
+              setDraft("");
+              // A new review replaces the inbox action for the old version.
+              if (location.search === route.search && location.pathname === route.pathname) showCanvas(target.id);
+            }
+            await refresh();
+            return;
+          }
+        }
         const receipts = hasFiles ? await sendAttachments(p.id) : [];
         if (draft.trim()) {
           if (generalTier || directExternal || studioAssistant) await startGeneral(p.id, generalTier, receipts);
@@ -1016,19 +1170,22 @@ function App() {
         if (current.current === p.id) setDraft("");
         await refresh();
       } else {
+        const { agents: proposed, mode } = teamLaunch && !hasPicks && !hasFiles
+          ? suggestTeamPlan(draft, agents, draftTeam)
+          : { agents: pickedAgents, mode: teamLaunch ? effectiveArrangement : "chain" as const };
         const pins = {
-          agents: pickedAgents.map((a) => a.id),
-          agentRevisions: pickedAgents.map((a) => a.published),
+          agents: proposed.map((a) => a.id),
+          agentRevisions: proposed.map((a) => a.published),
         };
-        const dependencies = agentDependencies(pickedAgents.length, teamLaunch ? effectiveArrangement : "chain");
+        const dependencies = agentDependencies(proposed.length, mode);
         const body = {
           goal: draft,
           team: draftTeam,
           ...(scope ? { space: scope.id } : {}),
-          ...(hasPicks && !hasFiles ? pins : {}),
+          ...(proposed.length && !hasFiles ? pins : {}),
           ...(teamLaunch ? { collaboration: {
             members: invites.map(({ email, role }) => ({ email: email.trim(), role })),
-            ...(hasPicks && !hasFiles ? { dependencies } : {}),
+            ...(proposed.length && !hasFiles ? { dependencies } : {}),
           } } : {}),
         };
         const signature = JSON.stringify(body);
@@ -1039,7 +1196,7 @@ function App() {
           teamLaunch && kickoffRequest.current ? { "Idempotency-Key": kickoffRequest.current.key } : {});
         kickoffRequest.current = null;
         setInvites([]);
-        setArrangement("chain");
+        setArrangement("independent");
         // Keep the member's explicit destination for successive briefs in this
         // tab when there is no enterprise default. Agent selection is task-specific.
         if (!hasPicks && ((teams?.length ?? 0) <= 1 || teams?.some(t => t.default))) {
@@ -1155,11 +1312,18 @@ function App() {
     return (
       <ServiceEntry key={service + user.id} id={service} member={user.id} />
     );
-  const title = workspacePage(panel)?.title ?? ({ agents: "Agent", outline: "分页提纲", courseWriter: "选择编稿 Agent", onboarding: "首次设置", promote: "移交至团队空间", intake: "消息与事项" }[panel] || panel);
+  const title = workspacePage(panel)?.title ?? ({ reference: "引用知识", agents: "Agent", outline: "分页提纲", courseWriter: "选择编稿 Agent", onboarding: "首次设置", promote: "移交至团队空间", intake: "消息与事项" }[panel] || panel);
   const pageContent = (
     <>
+      {panel === "reference" && scope && <KnowledgePicker key={scope.id} space={scope.id} choose={reference => {
+        setDraft(value => value + (value ? " " : "") + reference + " ");
+        setDialogPanel("");
+      }} />}
+      {panel === "team" && <Suspense fallback={<p>正在打开团队管理…</p>}>
+        {scope?.kind === "team" ? <TeamWorkbench key={scope.id} space={scope.id}/> : <p>请先选择团队空间。</p>}
+      </Suspense>}
       {panel === "tasks" && <Suspense fallback={<p role="status">正在读取协作任务…</p>}>
-        <TaskDirectory open={id => void select(id)} />
+        <TaskDirectory key={space} initialSpace={space} conversations={list} open={id => void select(id)} />
       </Suspense>}
       {panel === "knowledge" && <Suspense fallback={<p role="status">正在加载知识与数据…</p>}>
         <KnowledgeWorkbench space={scope} commons={spaces.find(item => item.kind === "commons")} />
@@ -1241,7 +1405,7 @@ function App() {
         />
       )}
       {panel === "history" && (
-        <ConversationHistory
+        <ConversationHistory key={space}
           current={current.current}
           recent={recent.current}
           query={
@@ -1289,8 +1453,8 @@ function App() {
                 type="button"
                 disabled={busy}
                 onClick={() => {
+                  focusTeamOnReturn.current = true;
                   setPanel("");
-                  requestAnimationFrame(() => teamSelect.current?.focus());
                 }}
               >
                 更改项目归属
@@ -1377,13 +1541,14 @@ function App() {
       )}
       {panel === "rules" && <TeamRules admin={user.role === "admin"} />}
       {panel === "prefs" && <Preferences agents={agents} />}
+      {(panel === "skills" || panel === "tools") && <AgentSpace page={panel} />}
       {panel === "library" && (
-        <AgentSpace directory={
+        <AgentSpace page="library" directory={
           <Library
             useAgent={!current.current && !hasPicks && !busy ? a => chooseAgents([a], a.team) : undefined}
             teams={teams || []}
             teamError={teamError}
-            agents={agents}
+            agents={scope?.kind === "team" ? agents.filter(a => a.team === scope.teamId) : agents}
             models={models}
             admin={user.role === "admin"}
             refresh={catalog}
@@ -1465,6 +1630,7 @@ function App() {
   };
   const openProject = (id: string) => void select(id);
   const newConversation = () => {
+    pickAgents([]);
     setQuickChat(false);
     setExternalPicker(undefined);
     setStudioPicker(undefined);
@@ -1476,10 +1642,10 @@ function App() {
     <div className="workspace-shell" data-collapsed={collapsed}>
       <WorkspaceSidebar collapsed={collapsed} toggleCollapse={toggleCollapse}
         onNew={newConversation} onSearch={() => setCommandsOpen(true)}
-        openPage={openPage} openProject={openProject} page={routePanel} current={current.current}
-        projects={recentProjects} userName={user.name} admin={user.role === "admin"} theme={theme} toggleTheme={toggleTheme}
+        openPage={openPage} page={routePanel} current={current.current}
+        count={todos?.items.length ?? 0} title={visiblePage ? title : p ? "协作对话" : scope?.kind === "team" ? "团队工作台" : "个人工作台"} userName={user.name} admin={user.role === "admin"} theme={theme} toggleTheme={toggleTheme}
         spaces={selectableSpaces} space={space} selectSpace={switchSpace} spaceBusy={busy} />
-      <div className={"workspace-area" + (canvasArtifact || canvasCitation ? " with-artifact-canvas" : "")}>
+      <div id="main-work" tabIndex={-1} className={"workspace-area" + (canvasArtifact || canvasCitation ? " with-artifact-canvas" : "")}>
         {visiblePage ? (
           <main className="workspace-page" aria-label={title}>
             <header className="workspace-page-header">
@@ -1503,12 +1669,22 @@ function App() {
                 {p.spaceKind === "personal" && p.owner === user.id && p.artifacts.some(item => item.canPromote) &&
                   selectableSpaces.some(item => item.kind === "team") &&
                   <button type="button" onClick={() => setPanel("promote")}>移交至团队空间</button>}
+                {p.spaceKind === "team" && !p.collaboration && p.stage === "brief" && p.owner === user.id &&
+                  <button type="button" disabled={busy} onClick={async () => {
+                    setBusy(true);
+                    try {
+                      await api("projects/" + p.id + "/collaboration", "POST", { expected: p.revision });
+                      await refresh();
+                    } catch (e) { setErr((e as Error).message); } finally { setBusy(false); }
+                  }}>升级为多人协作分工</button>}
+                <button type="button" onClick={newConversation}>新对话</button>
                 <button type="button" onClick={() => setPanel("intake")}>整理消息</button>
                 <TaskCollaboration key={p.id} project={p} user={user} refresh={refresh} />
               </div>
             </header>}
           <main className={p ? "chat" : "start"}>
             {err && <p role="alert">{err}</p>}
+            {p && linkedArtifact && !canvasArtifact && <p role="alert">成果不存在或访问权限已变化。<button onClick={() => showCanvas()}>返回对话</button></p>}
             {p && streamInterrupted && (
               <p role="status">实时连接中断，正在重新连接。工作仍会在后台运行。</p>
             )}
@@ -1529,8 +1705,9 @@ function App() {
                 threadRef={restoreThread}
                 sourcesRevision={sourcesRevision}
                 canvasArtifact={canvasArtifact?.id}
-                openArtifact={artifact => { setCitationTarget(undefined); setCanvasFocus(undefined); setCanvasTarget(artifact); }}
-                openCitation={citation => { setCanvasTarget(""); setCanvasFocus(undefined); setCitationTarget(citation); }}
+                openArtifact={artifact => showCanvas(artifact)}
+                historyVisible={!!canvasArtifact && canvasVersion !== canvasArtifact.version}
+                openCitation={citation => { showCanvas(); setCitationTarget(citation); }}
                 mutationAnchor={mutationAnchor(route.hash)}
                 mayCaptureEvaluation={p.spaceKind === "team" && (p.canReview || p.owner === user.id) &&
                   spaces.some(item => item.id === p.spaceId && item.role === "space_admin")}
@@ -1585,7 +1762,7 @@ function App() {
               </section>
             ) : (
               <div className="kickoff-heading">
-                <h1>{teamLaunch ? "发起协作任务" : "新对话"}</h1>
+                <h1>{scope?.kind === "team" ? "今天的团队协作" : "今天想完成什么？"}</h1>
                 {scope?.kind === "team" && !studioAssistant && !externalChoice ? <div className="kickoff-actions" role="group" aria-label="工作方式">
                   <button type="button" disabled={busy} aria-pressed={!!teamLaunch} onClick={() => { setQuickChat(false); setSearchDraft(undefined); setExternalPicker(undefined); }}>协作任务</button>
                   <button type="button" disabled={busy} aria-pressed={!teamLaunch} onClick={() => { setQuickChat(true); pickAgents([]); }}>即时对话</button>
@@ -1599,7 +1776,7 @@ function App() {
             <Composer
               hidden={!!current.current && !p} busy={busy} start={!p}
               collaboration={collaboration}
-              scopeHint={scope ? `${scope.kind === "personal" ? "个人空间" : scope.name} · 使用当前空间知识与全企公共底座` : undefined}
+              scopeHint={!p && scope ? `${scope.kind === "personal" ? "个人空间" : scope.name} · 使用当前空间知识与全企公共底座` : undefined}
               draft={draft} setDraft={value => {
                 setDraft(value);
                 if (value === "@" && canUseExternal && externalAgents.length) setExternalPicker({ project: p?.id || "" });
@@ -1607,6 +1784,16 @@ function App() {
               chooseAgent={scope?.kind !== "team" && !p && !current.current ? openAgents : undefined}
               tools={(
                 <>
+                  {p?.collaboration && !!p.plan?.nodes.length && p.participants.some(m => m.enabled && m.id !== user.id) &&
+                    <select aria-label="@同事提问" value="" disabled={busy} onChange={event => {
+                      if (!event.target.value) return;
+                      setDraft("@" + event.target.value + " " + draft.replace(/^@[^\s]+\s+/, ""));
+                      requestAnimationFrame(() => document.querySelector<HTMLTextAreaElement>('.composer textarea')?.focus());
+                    }}>
+                      <option value="">@同事提问</option>
+                      {p.participants.filter(m => m.id !== user.id && m.enabled).map(m => <option key={m.id} value={m.name}>{m.name}</option>)}
+                    </select>}
+                  {!p && !current.current && scope && <button type="button" disabled={busy} onClick={() => setPanel("reference")}>引用知识</button>}
                   {generalTier && !directExternal && !studioAssistant && <ConversationModels available={availableTiers} tier={generalTier}
                     onChange={setRequestedTier} disabled={busy} />}
                   {canUseExternal && externalAgents.length > 0 && <button type="button" aria-pressed={pickingExternal} disabled={busy}
@@ -1628,7 +1815,13 @@ function App() {
               ])}
               removeFile={key => keepFiles(current.current, files.filter(item => item.key !== key))}
             >
-              {teamLaunch && <KickoffTeam invites={invites} change={setInvites} assemble={openAgents} count={pickedAgents.length}
+              {p?.collaboration && !!p.plan?.nodes.length && <small>
+                {p.stage === "delivered" && p.owner === user.id ? "发送“把本次流程沉淀成团队 Agent”创建或打开助手草稿" :
+                  <>@姓名 + 问题将发送至同事待办 · 第 {new URLSearchParams(route.search).get("step") || 1} 步</>}
+                {canvasArtifact && (p.canReviewContent ?? p.canReview) && p.stage === "review" && canvasVersion === canvasArtifact.version &&
+                  ` · 对 v${canvasVersion} 发送“要求修改：…”或“请按 / 请将 / 请改为 / 请补充”开头的指令，将授权调用一次原 Agent 修订当前步骤`}
+              </small>}
+              {teamLaunch && <KickoffTeam invites={invites} change={setInvites} assemble={openAgents} names={pickedAgents.map(a => a.publishedName || a.name)}
                 arrangement={effectiveArrangement} setArrangement={setArrangement} busy={busy} />}
               {studioAssistant && (
                 <div className="selected-studio">
@@ -1663,7 +1856,12 @@ function App() {
                     (!hasPicks || selectedTeamsAvailable) && (
                       <label className="compose-team">
                         项目所属团队
-                        <select ref={teamSelect} disabled={busy} value={canCreate ? draftTeam : ""}
+                        <select ref={element => {
+                          if (element && focusTeamOnReturn.current) {
+                            focusTeamOnReturn.current = false;
+                            element.focus();
+                          }
+                        }} disabled={busy} value={canCreate ? draftTeam : ""}
                           onChange={event => {
                             if (hasPicks) setAgentDestination(event.target.value);
                             else setChosenTeam(event.target.value);
@@ -1697,7 +1895,7 @@ function App() {
                       <strong>
                         {pickedAgents.length === 1
                           ? pickedAgents[0].publishedName || pickedAgents[0].name
-                          : pickedAgents.length + " 个 Agent"}
+                          : pickedAgents.length + " 个 Agent" + (!teamLaunch || effectiveArrangement === "chain" ? " 依次协作" : effectiveArrangement === "merge" ? " 分头汇总" : " 独立分工")}
                       </strong>
                       {pickedAgents.length === 1 &&
                         " · v" + pickedAgents[0].published}
@@ -1751,6 +1949,19 @@ function App() {
                 </>
               )}
             </Composer>
+            {!p && !current.current && <>
+              <div className="wb-prompts">{prompts.map(([label, text], i) =>
+                <button type="button" key={text} disabled={busy} onClick={() => {
+                  setDraft(text);
+                  setQuickChat(i === 0);
+                  if (i === 0) pickAgents([]);
+                  setSearchDraft(undefined);
+                  setExternalPicker(undefined);
+                  setStudioPicker(undefined);
+                  document.querySelector<HTMLTextAreaElement>(".composer textarea")?.focus();
+                }}><small>{label} ↗</small>{text}</button>)}</div>
+              <WorkbenchHome key={space} team={scope?.kind === "team"} projects={recentProjects} todos={todos} open={select}/>
+            </>}
           </main>
           {p && canvasCitation && <Suspense fallback={<p role="status">正在打开知识溯源…</p>}>
             <KnowledgeCanvas key={[canvasCitation.documentId, canvasCitation.version, canvasCitation.ordinal].join("/")}
@@ -1758,10 +1969,13 @@ function App() {
           </Suspense>}
           {p && canvasArtifact && (
             <Suspense fallback={<p role="status">正在打开成果…</p>}>
-              <ArtifactCanvas key={canvasArtifact.id} project={p} artifact={canvasArtifact} user={user}
+              <ArtifactCanvas onVersion={setCanvasVersion}
+                selectVersion={version => showCanvas(canvasArtifact.id, version)}
+                initialVersion={linkedArtifact && Number.isSafeInteger(linkedVersion) && linkedVersion > 0 ? linkedVersion : undefined}
+                key={canvasArtifact.id + "/" + (linkedArtifact ? linkedVersion : "inbox")} project={p} artifact={canvasArtifact} user={user}
                 commentRevision={commentRevision} focus={canvasFocus} draft={revisions[p.id]?.[canvasArtifact.id]}
                 update={(next, expected) => changeRevision(p.id, canvasArtifact.id, next, expected)}
-                refresh={refresh} close={() => { setCanvasTarget(""); setCanvasFocus(undefined); }} />
+                refresh={refresh} close={() => showCanvas()} />
             </Suspense>
           )}
           </>
@@ -1772,10 +1986,10 @@ function App() {
           {pageContent}
         </Overlay>
       )}
-      <WorkspaceCommands open={commandsOpen} setOpen={setCommandsOpen} onNew={newConversation}
+      <WorkspaceCommands knowledge={title => navigate("/knowledge?q=" + encodeURIComponent(title))} open={commandsOpen} setOpen={setCommandsOpen} onNew={newConversation}
         toggleCollapse={toggleCollapse} openPage={openPage} openProject={openProject}
         openAgent={agent => { newConversation(); chooseAgents([agent], agent.team); }}
-        projects={recentProjects} agents={agents.filter(agent => agent.publishedReady && agent.published > 0 && teams?.some(team => team.id === agent.team))}
+        space={space} commons={spaces.find(item => item.kind === "commons")?.id} projects={recentProjects} agents={agents.filter(agent => (scope?.kind !== "team" || agent.team === scope.teamId) && agent.publishedReady && agent.published > 0 && teams?.some(team => team.id === agent.team))}
         theme={theme} toggleTheme={toggleTheme} admin={user.role === "admin"} />
     </div>
   );

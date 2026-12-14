@@ -42,7 +42,7 @@ func (s Server) feedback(w http.ResponseWriter, r *http.Request, u identity.Memb
 		}
 		var version int
 		var canReview bool
-		if err = tx.QueryRow(ctx, `select a.current_version,m.can_review from artifacts a join project_members m on m.project_id=a.project_id where a.id=$1 and a.project_id=$2 and m.member_id=$3`, artifact, p.ID, u.ID).Scan(&version, &canReview); err != nil {
+		if err = tx.QueryRow(ctx, `select a.current_version,m.can_review and (not $4 or content_review_allowed(a.project_id,m.member_id)) from artifacts a join project_members m on m.project_id=a.project_id where a.id=$1 and a.project_id=$2 and m.member_id=$3`, artifact, p.ID, u.ID, create && in.Kind == "change").Scan(&version, &canReview); err != nil {
 			return err
 		}
 		if version != in.Version {

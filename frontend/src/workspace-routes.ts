@@ -1,10 +1,13 @@
 export const workspacePages = {
-  tasks: { path: "/tasks", title: "协作任务" },
-  history: { path: "/inbox", title: "待办与审核" },
-  library: { path: "/agents", title: "Agent 广场" },
+  tasks: { path: "/tasks", title: "协作对话" },
+  history: { path: "/inbox", title: "我的待办" },
+  library: { path: "/agents", title: "Agent 目录" },
+  tools: { path: "/tools", title: "工具目录" },
+  skills: { path: "/skills", title: "Skill 目录" },
+  team: { path: "/team", title: "团队管理" },
   externalConnect: { path: "/agents/connect", title: "接入外部 Agent" },
   studio: { path: "/agents/studio", title: "构建助手" },
-  knowledge: { path: "/knowledge", title: "知识与数据工作台" },
+  knowledge: { path: "/knowledge", title: "知识与资料" },
   account: { path: "/account", title: "我的工作区" },
   prefs: { path: "/account/preferences", title: "个人偏好" },
   rules: { path: "/account/team-rules", title: "团队规则" },
@@ -29,6 +32,7 @@ export function workspacePage(name: string) {
 
 export function pageFromPath(pathname: string): WorkspacePage | "" {
   const path = pathname.replace(/\/+$/, "");
+  if (/^\/team\/(usage|quality|models|members)$/.test(path)) return "team";
   if (path === "/admin/models") return "gateway";
   const match = (Object.keys(workspacePages) as WorkspacePage[]).find((name) => workspacePages[name].path === path);
   if (match) return match;

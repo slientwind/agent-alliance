@@ -19,6 +19,8 @@ const StepDispatchWaitsSQL = `coalesce((select jsonb_agg(jsonb_build_object(
  where w.run_id=r.id),'[]'::jsonb)`
 
 type DispatchRecheckInput struct {
+	Replacement                  string
+	ReplacementRevision          int
 	Step, Expected, WaitRevision int
 }
 
@@ -60,6 +62,9 @@ func RecheckStepDispatch(ctx context.Context, tx pgx.Tx, run, actor, key string,
 		return web.Fail(403, "此任务的服务授权已失效")
 	}
 	sign := web.Hash(fmt.Sprintf("dispatch.step.recheck/%s/%d/%d/%d", run, in.Step, in.WaitRevision, in.Expected))
+	if in.Replacement != "" {
+		sign = web.Hash(fmt.Sprintf("%x/replace/%s/%d", sign, in.Replacement, in.ReplacementRevision))
+	}
 	var same bool
 	err = tx.QueryRow(ctx, "select signature=$1 from controls where actor=$2 and request_key=$3", sign, actor, key).Scan(&same)
 	if err == nil {
@@ -74,23 +79,59 @@ func RecheckStepDispatch(ctx context.Context, tx pgx.Tx, run, actor, key string,
 	if state != "running" || control != in.Expected {
 		return web.Fail(409, "运行状态已变化，请重新核对")
 	}
-	tag, err := tx.Exec(ctx, `delete from step_dispatch_waits w using current_step_dispatch_waits active
-        where (w.run_id,w.ordinal,w.wait_revision)=(active.run_id,active.ordinal,active.wait_revision)
-          and (active.run_id,active.ordinal,active.wait_revision)=($1,$2,$3)`, run, in.Step, in.WaitRevision)
-	if err != nil {
-		return err
+	var selection int
+	note := "重新核对步骤执行条件"
+	if in.Replacement != "" {
+		var name string
+		err = tx.QueryRow(ctx, `select v.position,v.name from dispatch_text_alternatives v join runs r on r.id=v.run_id
+            where (v.run_id,v.ordinal,v.wait_revision) = ($1,$2,$3) and v.agent_id::text=$4 and v.revision=$5 and r.actor=$6`,
+			run, in.Step, in.WaitRevision, in.Replacement, in.ReplacementRevision, actor).Scan(&selection, &name)
+		if err == pgx.ErrNoRows {
+			return web.Fail(409, "备用 Agent、权限或派发状态已变化，请重新核对")
+		}
+		if err != nil {
+			return err
+		}
+		note = fmt.Sprintf("第 %d 步改派给 %s v%d", in.Step, name, in.ReplacementRevision)
 	}
-	if tag.RowsAffected() != 1 {
+	var reason string
+	err = tx.QueryRow(ctx, `delete from step_dispatch_waits w using current_step_dispatch_waits active
+        where (w.run_id,w.ordinal,w.wait_revision)=(active.run_id,active.ordinal,active.wait_revision)
+          and (active.run_id,active.ordinal,active.wait_revision)=($1,$2,$3) returning w.reason`, run, in.Step, in.WaitRevision).Scan(&reason)
+	if err == pgx.ErrNoRows {
 		return web.Fail(409, "步骤待办已变化，请重新核对")
 	}
-	tag, err = tx.Exec(ctx, `insert into controls(run_id,actor,request_key,signature,action,reason,revision,wake_ordinal)
-        values($1,$2,$3,$4,'dispatch.step.recheck','重新核对步骤执行条件',$5,$6) on conflict(actor,request_key) do nothing`,
-		run, actor, key, sign, control, in.Step)
 	if err != nil {
 		return err
 	}
-	if tag.RowsAffected() != 1 {
+	var decision string
+	err = tx.QueryRow(ctx, `insert into controls(run_id,actor,request_key,signature,action,reason,revision,wake_ordinal,task_anchor)
+        values($1,$2,$3,$4,'dispatch.step.recheck',$8,$5,$6,$7) on conflict(actor,request_key) do nothing returning id`,
+		run, actor, key, sign, control, in.Step, fmt.Sprintf("dispatch-%s-%d-%d", run, in.Step, in.WaitRevision), note).Scan(&decision)
+	if err == pgx.ErrNoRows {
 		return web.Fail(409, "此请求编号已用于其他操作")
+	}
+	if err != nil {
+		return err
+	}
+	if selection != 0 {
+		if _, err := tx.Exec(ctx, `update run_tool_choices set choice=0,manual_choice=$3,manual_by=$4 where (run_id,ordinal)=($1,$2)`, run, in.Step, selection, actor); err != nil {
+			return err
+		}
+		if err := Note(ctx, tx, project, "system", note, actor); err != nil {
+			return err
+		}
+	}
+	if reason == "connection_failed" {
+		tag, err := tx.Exec(ctx, `insert into call_reviews(control_id,run_id,ordinal,attempt_no,decision)
+            select $3,run_id,ordinal,attempt_no,'redo' from invocations i where (run_id,ordinal)=($1,$2) and status='not_dispatched'
+            and exists(select from call_review_authority a where a.run_id=i.run_id and a.member_id=$4)`, run, in.Step, decision, actor)
+		if err != nil {
+			return err
+		}
+		if tag.RowsAffected() != 1 {
+			return web.Fail(409, "步骤尝试或重试权限已变化")
+		}
 	}
 	if err = TouchRun(ctx, tx, run, project, state); err != nil {
 		return err

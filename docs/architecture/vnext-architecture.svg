@@ -1,4 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="1400" height="890" viewBox="0 0 1400 890" fill="none">
+  <title>Agent Alliance 多人协作与多 Agent 调度架构</title>
+  <desc>团队工作台通过空间鉴权接入分工、步骤问答、版本审签与团队分析。执行面按依赖调度，隔离企业知识、工具和受控业务写回。</desc>
   <defs>
     <style>
       .t-h1 { font: 700 22px -apple-system, BlinkMacSystemFont, "PingFang SC", "Inter", "Microsoft YaHei", sans-serif; fill: #1a241f; }
@@ -29,10 +31,12 @@
   <rect x="0.75" y="0.75" width="1398.5" height="888.5" rx="17.25" stroke="#dce3dd" stroke-width="1.5"/>
 
   <!-- Header -->
-  <rect x="36" y="24" width="34" height="34" rx="9" fill="#205a45"/>
-  <path d="M53 32 L55.5 38.5 L62 41 L55.5 43.5 L53 50 L50.5 43.5 L44 41 L50.5 38.5 Z" fill="#e6f4ec"/>
-  <text x="82" y="40" class="t-h1">Agent Alliance · 企业版 Personal Agent 与团队空间系统架构</text>
-  <text x="82" y="60" class="t-sub">三级空间隔离 · 企业知识库与 ERP/CRM/电商语义打通 · 冷热分离实时流 · DLP 脱敏与外部 Agent 解耦</text>
+  <g transform="translate(36 24)">
+    <path fill="#386535" d="M6 0h20q6 0 6 6v18l-8 8H6q-6 0-6-6V6q0-6 6-6Z"/>
+    <path fill="#fff" d="M10 10h4l-4 12H6zm7-4h4l-6 20h-4zm5 3h4l-5 14h-4z"/>
+  </g>
+  <text x="82" y="40" class="t-h1">Agent Alliance · 多人协作与多 Agent 调度系统架构</text>
+  <text x="82" y="60" class="t-sub">目标与分工 · 步骤协作 · 版本审签 · 团队运行分析 · 企业知识与业务系统</text>
 
   <!-- Legend -->
   <g transform="translate(888, 28)">
@@ -59,8 +63,8 @@
 
   <!-- Card 1.1 -->
   <rect x="52" y="114" width="432" height="56" rx="10" fill="#f7faf8" stroke="#cfe0d6"/>
-  <text x="68" y="135" class="t-card-h">桌面网页工作区（个人/团队空间切换 · 浅/深双主题）</text>
-  <text x="68" y="154" class="t-card-b">对话与 Canvas · 知识与业务数据台 · 左聊右测构建 · 生态市场 · /admin</text>
+  <text x="68" y="135" class="t-card-h">双主题对话工作台 · 协作对话 / 我的待办 / 团队管理</text>
+  <text x="68" y="154" class="t-card-b">共享对话与内嵌工作流 · 成果画布审签 · 目录知识 · 个人/企业空间</text>
 
   <!-- Card 1.2 -->
   <rect x="500" y="114" width="412" height="56" rx="10" fill="#f7faf8" stroke="#cfe0d6"/>
@@ -93,7 +97,7 @@
 
   <rect x="576" y="244" width="246" height="76" rx="10" fill="#f6f9f7" stroke="#d5e2da"/>
   <text x="590" y="265" class="t-card-h">团队多人协同 &amp; L2 确认门禁</text>
-  <text x="590" y="284" class="t-card-b">任务拉人分工 · Canvas 锚点 @同事</text>
+  <text x="590" y="284" class="t-card-b">分工依赖 · 步骤问答 · 版本审签</text>
   <text x="590" y="302" class="t-card-b">ERP/CRM 写回变更预览卡与审签</text>
 
   <rect x="838" y="244" width="246" height="76" rx="10" fill="#f6f9f7" stroke="#d5e2da"/>
@@ -102,8 +106,8 @@
   <text x="852" y="302" class="t-card-b">真实样本回归体检集（换模型先验准）</text>
 
   <rect x="1100" y="244" width="248" height="76" rx="10" fill="#f6f9f7" stroke="#d5e2da"/>
-  <text x="1114" y="265" class="t-card-h">企业管理、知识与监控 API</text>
-  <text x="1114" y="284" class="t-card-b">双轨有效率大盘 · 知识缺口雷达</text>
+  <text x="1114" y="265" class="t-card-h">团队管理与企业治理 API</text>
+  <text x="1114" y="284" class="t-card-b">用量与缓存 · 执行质量 · 模型路由</text>
   <text x="1114" y="302" class="t-card-b">术语口径词典 · 官方母版与准入审核</text>
 
   <!-- Connectors L2 -> L3 -->
@@ -118,7 +122,7 @@
 
   <rect x="52" y="397" width="426" height="58" rx="10" fill="#ffffff" stroke="#c8ddd0"/>
   <text x="66" y="418" class="t-card-h">Temporal 持久工作流 · Cron 定时 &amp; 事件防抖唤醒</text>
-  <text x="66" y="437" class="t-card-b">长任务断点恢复 · Webhook 事件去重触发 · L2 两阶段幂等写回对账</text>
+  <text x="66" y="437" class="t-card-b">并行调度与单步恢复 · Webhook 去重 · L2 幂等写回对账</text>
 
   <rect x="52" y="465" width="426" height="58" rx="10" fill="#ffffff" stroke="#c8ddd0"/>
   <text x="66" y="486" class="t-card-h">General Agent Loop &amp; 空间上下文自动装配</text>
@@ -134,7 +138,7 @@
 
   <rect x="526" y="465" width="406" height="58" rx="10" fill="#f5faf7" stroke="#c8ddd0"/>
   <text x="540" y="486" class="t-card-h">ACL 混合检索引擎 + 术语口径改写 + 生态扫描器</text>
-  <text x="540" y="505" class="t-card-b">BM25+向量+Rerank · 失效制度阻断 · 正规 Skill/MCP 扫描与体检</text>
+  <text x="540" y="505" class="t-card-b">BM25+向量+Rerank · 失效制度阻断 · Agent / 工具 / Skill 准入</text>
 
   <!-- Right Block: External Agent Adapter Hub + DLP -->
   <rect x="964" y="362" width="400" height="178" rx="14" fill="#f0f6fb" stroke="#b9d3e6" filter="url(#shadow)"/>
@@ -207,7 +211,7 @@
   <rect x="52" y="754" width="312" height="72" rx="10" fill="#f6f8f6" stroke="#dce3dd"/>
   <text x="66" y="775" class="t-card-h">PostgreSQL + pgvector</text>
   <text x="66" y="794" class="t-card-b">三级空间与权限账本 · 混合向量与全文索引</text>
-  <text x="66" y="812" class="t-card-b">术语口径词典 · L2 幂等写回单 · 预聚合监控</text>
+  <text x="66" y="812" class="t-card-b">版本与尝试 · L2 写回单 · 运行与用量聚合</text>
 
   <rect x="380" y="754" width="312" height="72" rx="10" fill="#f6f8f6" stroke="#dce3dd"/>
   <text x="394" y="775" class="t-card-h">私有内容寻址对象卷（/data/objects）</text>

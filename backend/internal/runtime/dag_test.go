@@ -327,3 +327,20 @@ func TestDAGDrainsDispatchedActivitiesOnStop(t *testing.T) {
 		t.Fatal("stop abandoned a running activity")
 	}
 }
+
+// A successor becoming ready must not overtake a sibling that was already
+// queued. A parked node releases its slot before any human response arrives.
+func TestDAGBoundedFIFOWithParkedBranch(t *testing.T) {
+	env, a := dagTestEnvironment([]Node{{Ordinal: 1, Parallelism: 1}, {Ordinal: 2, Dependencies: []int{1}}, {Ordinal: 3}, {Ordinal: 4, Dependencies: []int{2, 3}}})
+	first := env.OnActivity(a.ExecuteStep, mock.Anything, Step{"run", 1}).Return(Result{}, nil).Once()
+	park := env.OnActivity(a.ExecuteStep, mock.Anything, Step{"run", 3}).NotBefore(first).Return(Result{Wait: true}, nil).Once()
+	successor := env.OnActivity(a.ExecuteStep, mock.Anything, Step{"run", 2}).NotBefore(park).Return(Result{}, nil).Once()
+	resume := env.OnActivity(a.ExecuteStep, mock.Anything, Step{"run", 3}).NotBefore(successor).Return(Result{}, nil).Once()
+	env.OnActivity(a.ExecuteStep, mock.Anything, Step{"run", 4}).NotBefore(resume, successor).Return(Result{}, nil).Once()
+	env.RegisterDelayedCallback(func() { env.SignalWorkflow("control", sourceReceiptPrefix+"3") }, time.Minute)
+	env.ExecuteWorkflow(Collaborate, "run")
+	if err := env.GetWorkflowError(); err != nil {
+		t.Fatal(err)
+	}
+	env.AssertExpectations(t)
+}

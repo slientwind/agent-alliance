@@ -15,6 +15,7 @@ type Candidate = {
   estimateCny: string | null;
   lastVerified: string | null;
   trialCount: number;
+  deliveredTasks?: number;
   medianSeconds: number | null;
   configured: boolean;
   reviewDue: string | null;
@@ -190,6 +191,7 @@ export function CandidateComparison({
                         ? "已通过本修订试运行，尚无分项验收证据"
                         : "暂无已通过的分项验收证据"}
                   </small>
+                  <small>{c.deliveredTasks ? "本空间可见的已签署交付中，此修订参与了 "+c.deliveredTasks+" 个任务" : "本空间暂无此修订的可见交付记录"}</small>
                   {c.lastVerified && (
                     <small>
                       最近验证 · {new Date(c.lastVerified).toLocaleDateString()}

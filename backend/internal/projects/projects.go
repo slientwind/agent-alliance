@@ -84,7 +84,12 @@ func (s Server) Routes(m *http.ServeMux, g identity.Server) {
 		m.Handle("GET /api/projects/{id}/live-events", s.liveEvents(g))
 	}
 	actions := map[string]identity.Action{
-		"GET /api/collaboration-tasks": s.collaborationTasks,
+		"POST /api/projects/{id}/collaboration":                                        s.upgradeConversation,
+		"POST /api/projects/{id}/steps/read/{question}":                                s.readStepReply,
+		"POST /api/projects/{id}/steps/ask":                                            s.stepAction("ask"),
+		"POST /api/projects/{id}/steps/assign":                                         s.stepAction("assign"),
+		"POST /api/projects/{id}/steps/answer/{question}":                              s.stepAction("answer"),
+		"GET /api/collaboration-tasks":                                                 s.collaborationTasks,
 		"GET /api/projects/{id}/artifacts/{artifact}/feedback/{feedback}/source-quote": s.feedbackQuote,
 		"GET /api/projects/{id}/artifacts/{artifact}/source-comparison/{source}":       s.sourceComparison,
 		"GET /api/projects/{id}/artifacts/{artifact}/upstream-evidence":                s.upstreamReviewEvidence,
@@ -121,6 +126,7 @@ func (s Server) Routes(m *http.ServeMux, g identity.Server) {
 		"GET /api/projects/{id}/runs/{run}/trace":                                      s.trace,
 		"GET /api/projects/{id}/runs/{run}/activity":                                   s.activity,
 		"PATCH /api/projects/{id}/runs/{run}/trace-access":                             s.traceGrant,
+		"POST /api/projects/{id}/artifacts/{artifact}/revision-request":                s.startChange,
 		"POST /api/projects/{id}/artifacts/{artifact}/feedback/{feedback}/change-runs": s.startChange,
 		"POST /api/projects/{id}/change-runs/{change}/decision":                        s.decideChange,
 		"POST /api/projects/{id}/artifacts/{artifact}/feedback":                        s.feedback,
@@ -344,7 +350,14 @@ func (s Server) detail(w http.ResponseWriter, r *http.Request, u identity.Member
  select f.*,case when f.submission_id is null then rights.notes else
  feedback_notes_readable(f,$1) end as notes_readable
  from feedback f join artifact_access rights on rights.id=f.artifact_id
- ) select jsonb_build_object('id',p.id,'title',p.title,'stage',p.stage,'revision',p.revision,'planVersion',p.plan_version,'owner',p.owner,'reviewer',p.final_reviewer,'canReview',m.can_review,'canViewCosts',(m.can_view_costs or p.owner=$1),
+ ) select jsonb_build_object('id',p.id,'title',p.title,'stage',p.stage,'revision',p.revision,'planVersion',p.plan_version,'owner',p.owner,'reviewer',p.final_reviewer,'canReview',m.can_review,'canReviewContent',content_review_allowed(p.id,$1),'canViewCosts',(m.can_view_costs or p.owner=$1),
+ 'handledSteps',array(select jsonb_build_object('anchor',c.task_anchor,'actor',m.display_name,'at',c.created_at,'reason',c.reason)
+ from runs r join controls c on c.run_id=r.id join members m on m.id=c.actor
+ where r.project_id=p.id and c.task_anchor is not null order by c.created_at desc,c.id),
+ 'stepQuestions',`+stepQuestionsSQL+`,'stepCoordinators',array(select jsonb_build_object(
+ 'step',n.ordinal,'assigned',a.member_id is not null,'member',task_step_responsible(n.project_id,n.plan_version,n.ordinal),'due',a.due_at)
+ from nodes n left join task_step_assignments a using(project_id,plan_version,ordinal)
+ where (n.project_id,n.plan_version)=(p.id,p.plan_version) order by n.ordinal),
  'collaboration',p.collaboration,'team',p.team_id,'spaceId',p.space_id,'spaceKind',(select kind from spaces where id=p.space_id),'workflowTemplate',`+projectWorkflowTemplateSQL+`,
  'sharedAgents',array(select jsonb_build_object('id',g.agent_id,'name',v.name,'publishedName',v.name,'publishedOperation',agent_output_operation(v),'publishedLookup',v.resource_id is not null and agent_output_operation(v)='text' and not agent_uses_picture(v),'publishedVision',agent_uses_picture(v) and not agent_edits_picture(v),'publishedImageEdit',agent_edits_picture(v),'publishedOutline',coalesce(v.tool @> '{"operation":"pptx","contract":"pptx-outline-v1"}'::jsonb,false),'published',g.revision,'publishedReady',project_agent_admissible(p.id,g.agent_id,g.revision,$1)) from effective_project_agent_grants g join agent_revisions v on(v.agent_id,v.revision)=(g.agent_id,g.revision) where g.project_id=p.id and not project_agent_access(null,g.agent_id,g.revision,$1) order by v.name,g.agent_id),
  'adoption',(select jsonb_build_object('actor',member.display_name,'at',a.at) from answer_adoptions a join members member on member.id=a.actor where a.project_id=p.id),
@@ -423,7 +436,7 @@ func (s Server) detail(w http.ResponseWriter, r *http.Request, u identity.Member
    where(c.project_id,c.plan_version,c.ordinal)=(n.project_id,n.plan_version,n.ordinal)), 'dependsOn',coalesce((select jsonb_agg(depends_on order by depends_on) from node_edges e where(e.project_id,e.plan_version,e.ordinal)=(n.project_id,n.plan_version,n.ordinal)),'[]')) order by ordinal) from nodes n join agent_revisions a on(a.agent_id,a.revision)=(n.agent_id,n.agent_revision) where n.project_id=p.id and n.plan_version=p.plan_version),'[]'::jsonb)) from plans where project_id=p.id and version=p.plan_version),
  'feedbackOriginals',coalesce((select jsonb_object_agg(s.id,s.original) from project_feedback_submissions s where s.project_id=p.id
  and not exists(select from feedback_access f where f.submission_id=s.id and not f.notes_readable)),'{}'),
- 'artifacts',coalesce((select jsonb_agg(jsonb_build_object('id',a.id,'name',a.name,'ordinal',a.ordinal,'reviewNotesReadable',rights.notes,'verifiedWord',distribution_readable(a.id,v.version,$1) and coalesce(verified_document_format(a.id,v.version)='docx',false),'editMode',(select case when agent_edits_picture(agent) then 'image_edit' when agent_output_operation(agent)='png' then 'regenerate' when agent.tool is null then 'feedback' when agent.tool->>'operation'='pptx' and distribution_readable(a.id,v.version,$1) and editable_slide_outline(a.id,v.version) is not null then 'outline' when agent.tool @> '{"operation":"pptx","contract":"pptx-outline-v1"}'::jsonb then 'externalOutline' when agent.tool->>'operation' in ('docx','xlsx','pptx') then 'replace' else 'manual' end from runs origin join effective_run_nodes n on n.run_id=origin.id join agent_revisions agent on(agent.agent_id,agent.revision)=(n.agent_id,n.agent_revision) where origin.id=artifact_execution_run(a.id,v.version) and n.ordinal=a.ordinal),'version',v.version,'body',case when distribution_readable(a.id,v.version,$1) then v.body else '此成果版本已暂停分发' end,'approved',e.reviewer is not null,'needsTakeoverReview',takeover_review_needed(p.id,a.id,v.version),
+ 'artifacts',coalesce((select jsonb_agg(jsonb_build_object('id',a.id,'runId',a.run_id,'name',a.name,'ordinal',a.ordinal,'reviewNotesReadable',rights.notes,'verifiedWord',distribution_readable(a.id,v.version,$1) and coalesce(verified_document_format(a.id,v.version)='docx',false),'editMode',(select case when agent_edits_picture(agent) then 'image_edit' when agent_output_operation(agent)='png' then 'regenerate' when agent.tool is null then 'feedback' when agent.tool->>'operation'='pptx' and distribution_readable(a.id,v.version,$1) and editable_slide_outline(a.id,v.version) is not null then 'outline' when agent.tool @> '{"operation":"pptx","contract":"pptx-outline-v1"}'::jsonb then 'externalOutline' when agent.tool->>'operation' in ('docx','xlsx','pptx') then 'replace' else 'manual' end from runs origin join effective_run_nodes n on n.run_id=origin.id join agent_revisions agent on(agent.agent_id,agent.revision)=(n.agent_id,n.agent_revision) where origin.id=artifact_execution_run(a.id,v.version) and n.ordinal=a.ordinal),'version',v.version,'body',case when distribution_readable(a.id,v.version,$1) then v.body else '此成果版本已暂停分发' end,'approved',e.reviewer is not null,'needsTakeoverReview',takeover_review_needed(p.id,a.id,v.version),
     'draftBlock',artifact_draft_block_reason(a.id,v.version),
 	'canPromote',p.owner=$1 and exists(select from spaces where id=p.space_id and kind='personal') and space_artifact_shareable(a.id,v.version),
 	'knowledgeCitations',case when distribution_readable(a.id,v.version,$1) then kb_run_citations(a.run_id,$1) else '[]'::jsonb end,
@@ -468,6 +481,8 @@ func (s Server) detail(w http.ResponseWriter, r *http.Request, u identity.Member
  'receiptRequests',`+SourceReceiptRequestsSQL("$1")+`,
  'indexWaits',`+StepIndexWaitsSQL+`,
  'dispatchWaits',`+StepDispatchWaitsSQL+`,
+ 'dispatchAlternatives',array(select jsonb_build_object('step',v.ordinal,'agent',v.agent_id,'revision',v.revision,'name',v.name,'estimate',v.estimate_cny::text)
+ from dispatch_text_alternatives v where v.run_id=r.id and p.owner=$1 order by v.ordinal),
  'canRecheckDispatch',r.status='running' and (p.owner=$1 or (r.app_id is not null and r.delegated_by is null and p.final_reviewer=$1 and m.can_review)),
  'ruleWaits',`+StepRuleWaitsSQL("$1")+`,
  'ruleBranchRebuild',(select jsonb_build_object('sourceRun',b.source_run,'authorizedCalls',b.authorized_calls,
@@ -495,7 +510,7 @@ func (s Server) detail(w http.ResponseWriter, r *http.Request, u identity.Member
       on (o.run_id,o.ordinal,o.attempt_no,o.action_round)=(t.run_id,t.ordinal,t.attempt_no,t.action_cursor)
     where t.run_id=r.id and r.status='running' and t.decision is not null and t.action_count>1
       and run_working_set_usable(t.run_id,t.ordinal,t.attempt_no) order by t.ordinal),
- 'canConcludeFailure',run_failure_confirmable(r.id),'attempts',(select coalesce(jsonb_agg(jsonb_build_object('step',ordinal,'status',
+ 'capacityWaits',array(select ordinal from space_dispatch_queue q where q.run_id=r.id and r.status in ('queued','running') order by ordinal),'parallelism',r.dispatch_parallelism,'canConcludeFailure',run_failure_confirmable(r.id),'attempts',(select coalesce(jsonb_agg(jsonb_build_object('step',ordinal,'attempt',i.attempt_no,'status',
     case when evidence_follow_up_skipped(i.run_id,i.ordinal) then 'skipped'
     when r.status='running' and exists(select from text_reply_checkpoints reply where
       (reply.run_id,reply.ordinal,reply.attempt_no)=(i.run_id,i.ordinal,i.attempt_no) and reply.state='pending'

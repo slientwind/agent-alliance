@@ -95,3 +95,35 @@ func (c Catalog) models(ctx context.Context, from, weights, condition string, ke
 		return m, err
 	})
 }
+
+// Restrict the current enterprise candidates to the exact models chosen at
+// run creation. A revoked model never re-enters through a saved snapshot.
+func (c Catalog) RunModels(ctx context.Context, run string, candidates []Candidate) ([]Candidate, error) {
+	rows, err := c.DB.Query(ctx, `select primary_model, fallback_model from workspace_run_routes where run_id=$1 and primary_model is not null`, run)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	if !rows.Next() {
+		return candidates, rows.Err()
+	}
+	var primary string
+	var fallback *string
+	if err := rows.Scan(&primary, &fallback); err != nil {
+		return nil, err
+	}
+	return routeCandidates(candidates, primary, fallback), nil
+}
+
+func routeCandidates(candidates []Candidate, primary string, fallback *string) []Candidate {
+	var chosen []Candidate
+	for priority, id := range []*string{&primary, fallback} {
+		for _, m := range candidates {
+			if id != nil && m.ModelID == *id {
+				m.Priority = priority
+				chosen = append(chosen, m)
+			}
+		}
+	}
+	return chosen
+}

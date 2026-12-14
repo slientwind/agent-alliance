@@ -1,6 +1,6 @@
 import { Bot, FileText, Inbox, ListTodo, Moon, Plus, Search, Shield, Sun, X, type LucideIcon } from "lucide-react";
 import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent } from "react";
-import type { Agent, Summary } from "./client";
+import { api, type Agent, type Summary } from "./client";
 import type { Theme } from "./theme";
 import type { WorkspacePage } from "./workspace-routes";
 
@@ -25,8 +25,9 @@ export function matchingCommands<T extends Pick<Command, "label" | "category">>(
 
 export function WorkspaceCommands({
   open, setOpen, onNew, toggleCollapse, openPage, openProject, openAgent,
-  projects, agents, theme, toggleTheme, admin,
+  projects, agents, theme, toggleTheme, admin, space, commons, knowledge,
 }: {
+  space?: string; commons?: string; knowledge: (query: string) => void;
   open: boolean;
   setOpen: (open: boolean) => void;
   onNew: () => void;
@@ -40,6 +41,7 @@ export function WorkspaceCommands({
   toggleTheme: () => void;
   admin: boolean;
 }) {
+
   const handlers = useRef({ open, setOpen, onNew, toggleCollapse });
   handlers.current = { open, setOpen, onNew, toggleCollapse };
   useEffect(() => {
@@ -62,9 +64,9 @@ export function WorkspaceCommands({
 
   const commands: Command[] = [
     { id: "new", label: "新对话", category: "工作区", Icon: Plus, run: onNew },
-    { id: "agents", label: "Agent 广场", category: "工作区", Icon: Bot, run: () => openPage("library") },
+    { id: "agents", label: "Agent 目录", category: "工作区", Icon: Bot, run: () => openPage("library") },
     { id: "automations", label: "后台与定时", category: "工作区", Icon: ListTodo, run: () => openPage("services") },
-    { id: "inbox", label: "待办与审核", category: "工作区", Icon: Inbox, run: () => openPage("history") },
+    { id: "inbox", label: "我的待办", category: "工作区", Icon: Inbox, run: () => openPage("history") },
     { id: "theme", label: theme === "dark" ? "切换浅色主题" : "切换深色主题", category: "外观", Icon: theme === "dark" ? Sun : Moon, run: toggleTheme },
   ];
   if (admin) commands.push({ id: "admin", label: "企业管理", category: "工作区", Icon: Shield, run: () => openPage("admin") });
@@ -76,16 +78,43 @@ export function WorkspaceCommands({
     id: "agent-" + agent.id, label: agent.publishedName || agent.name,
     category: "Agent", Icon: Bot, run: () => openAgent(agent),
   });
-  return <CommandPalette commands={commands} close={() => setOpen(false)} />;
+  return <CommandPalette key={space} spaces={[space, commons].filter((id): id is string => !!id)}
+    knowledge={knowledge} commands={commands} close={() => setOpen(false)} />;
 }
 
-function CommandPalette({ commands, close }: { commands: Command[]; close: () => void }) {
+function CommandPalette({ commands, close, spaces, knowledge }: {
+  commands: Command[]; close: () => void; spaces: string[]; knowledge: (title: string) => void;
+}) {
   const modal = useRef<HTMLDialogElement>(null);
   const input = useRef<HTMLInputElement>(null);
   const list = useRef<HTMLUListElement>(null);
   const [query, setQuery] = useState("");
   const [selection, setSelection] = useState(0);
-  const results = matchingCommands(commands, query);
+  const [documents, setDocuments] = useState<{ id: string; title: string }[]>([]);
+  const [failed, setFailed] = useState(false);
+  const scope = spaces.join(",");
+  useEffect(() => {
+    setDocuments([]);
+    setFailed(false);
+    if (!query.trim() || !scope) return;
+    let active = true;
+    const timer = setTimeout(async () => {
+      const responses = await Promise.allSettled(scope.split(",").map(id =>
+        api<{ documents: { id: string; title: string }[] }>(`spaces/${id}/knowledge/documents?q=${encodeURIComponent(query.trim())}&status=active`)));
+      if (active) {
+        setDocuments(responses.flatMap(r => r.status === "fulfilled" ? r.value.documents ?? [] : []));
+        setFailed(responses.some(r => r.status === "rejected"));
+      }
+    }, 180);
+    return () => { active = false; clearTimeout(timer); };
+  }, [scope, query]);
+  const matches = matchingCommands(commands, query);
+  const results = !query.trim() ? matches : [
+    ...matchingCommands(commands.filter(c => c.category === "历史对话"), query).slice(0, 6),
+    ...matchingCommands(commands.filter(c => c.category === "Agent"), query).slice(0, 6),
+    ...documents.slice(0, 6).map(doc => ({ id: "doc-" + doc.id, label: doc.title, category: "知识资料", Icon: FileText, run: () => knowledge(doc.title) })),
+    ...matches.filter(c => !["历史对话", "Agent"].includes(c.category)),
+  ].slice(0, 20);
   const selected = Math.min(selection, results.length - 1);
   useLayoutEffect(() => {
     const dialog = modal.current;
@@ -119,7 +148,7 @@ function CommandPalette({ commands, close }: { commands: Command[]; close: () =>
         <Search aria-hidden="true" />
         <input ref={input} role="combobox" aria-label="搜索对话、Agent 和操作" aria-expanded={results.length > 0}
           aria-controls="workspace-command-results" aria-activedescendant={results[selected] ? "command-" + results[selected].id : undefined}
-          aria-autocomplete="list" placeholder="搜索对话、Agent 和操作" value={query}
+          aria-autocomplete="list" placeholder="搜索对话、Agent、知识资料和操作" value={query}
           onChange={event => { setQuery(event.target.value); setSelection(0); }} onKeyDown={onKey} />
         <button className="rail-icon" type="button" aria-label="关闭搜索" onClick={close}><X /></button>
       </div>
@@ -133,6 +162,7 @@ function CommandPalette({ commands, close }: { commands: Command[]; close: () =>
           </li>
         ))}
       </ul>
+      {failed && <p role="status">部分知识资料暂时无法检索</p>}
       {results.length === 0 && <p className="command-empty" role="status">没有找到匹配的结果。</p>}
     </dialog>
   );

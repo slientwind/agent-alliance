@@ -66,6 +66,8 @@ func TestMonitorTraceChecksProjectAndDiagnosticAccess(t *testing.T) {
 		}
 		return w.Body.String()
 	}
+	check(ownerToken, "", http.StatusForbidden, "需要管理员权限")
+	lookupTestSQL(t, ctx, db, "update members set role='admin' where id=$1", owner)
 	check(ownerToken, "", http.StatusOK, `"gatewaySpans":[]`)
 	check(ownerToken, "", http.StatusOK, `"totalTokens":123`)
 	check(observerToken, "", http.StatusNotFound, "")

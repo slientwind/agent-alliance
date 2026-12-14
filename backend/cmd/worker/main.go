@@ -28,6 +28,7 @@ import (
 	"log"
 	"os"
 	"os/signal"
+	"strconv"
 	"syscall"
 )
 
@@ -58,7 +59,14 @@ func main() {
 			log.Fatal(err)
 		}
 	}
-	a := runtime.Activities{Catalog: catalog, Hot: projectStream}
+	parallelism := 3
+	if raw := os.Getenv("DAG_MAX_PARALLEL_STEPS"); raw != "" {
+		parallelism, err = strconv.Atoi(raw)
+		if err != nil || parallelism < 1 || parallelism > 12 {
+			log.Fatal("DAG_MAX_PARALLEL_STEPS must be between 1 and 12")
+		}
+	}
+	a := runtime.Activities{Catalog: catalog, Hot: projectStream, DispatchParallelism: parallelism}
 	w := worker.New(c, runtime.Queue(), worker.Options{})
 	// Poll historical histories that already started with the old activity names.
 	w.RegisterWorkflow(runtime.Collaborate)

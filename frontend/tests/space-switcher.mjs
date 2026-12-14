@@ -32,7 +32,7 @@ try {
   });
   await page.goto("/chat");
   const picker = page.getByLabel("当前空间");
-  const nav = page.getByRole("navigation", { name: "最近对话" });
+  const nav = page.getByRole("region", { name: "最近对话" });
   const prompt = page.getByRole("textbox", { name: "消息" });
   await nav.getByRole("button", { name: personal.title }).waitFor();
   assert.equal(await picker.inputValue(), "personal-space");

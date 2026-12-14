@@ -1,0 +1,593 @@
+.monitor {
+  --grid: var(--line);
+  --dim: var(--muted);
+  --accent: var(--forest);
+}
+.monfilters,
+.monfilters > div,
+.monlegend,
+.ledgerfilters,
+.shareRow,
+.healthrow,
+.statekey,
+.monitorTask,
+.logrow {
+  display: flex;
+  align-items: center;
+}
+.monfilters,
+.ledgerfilters {
+  justify-content: space-between;
+  gap: 8px;
+}
+.monfilters > div {
+  flex-wrap: wrap;
+  gap: 11px;
+}
+.monfilters label,
+.sampledate,
+.monpanel .panelhead small,
+.moninner > small,
+.health > small,
+.ledgerfilters small {
+  color: var(--dim);
+  font-size: 11px;
+}
+.monfilters select {
+  max-width: 138px;
+  font: inherit;
+  color: var(--ink);
+  border: 1px solid var(--line);
+  border-radius: 5px;
+  background: var(--paper);
+  padding: 5px;
+}
+.sampledate {
+  margin: 8px 0;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: 0.02em;
+}
+.monstats {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 10px;
+  margin-bottom: 11px;
+}
+.monstat {
+  border: 1px solid var(--grid);
+  border-radius: 9px;
+  padding: 12px 14px;
+  min-width: 0;
+  position: relative;
+  display: grid;
+  gap: 4px;
+  background: var(--paper);
+}
+.monstat span {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--muted);
+}
+.monstat strong {
+  font:
+    600 clamp(20px, 2vw, 30px)/1.25 Inter,
+    "PingFang SC",
+    sans-serif;
+  color: var(--ink);
+  letter-spacing: -0.055em;
+}
+.monstat small {
+  font-size: 11px;
+  color: var(--dim);
+}
+.spark {
+  position: absolute;
+  right: 11px;
+  top: 11px;
+  width: 23%;
+  max-width: 66px;
+  height: 24px;
+}
+.monwide {
+  display: grid;
+  grid-template-columns: minmax(0, 1.5fr) minmax(0, 1fr);
+  gap: 11px;
+}
+.montrio {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 11px;
+  margin-top: 11px;
+}
+.monpanel {
+  min-width: 0;
+}
+.monpanel .panelhead {
+  padding: 12px 15px 7px;
+  gap: 8px;
+  min-height: 40px;
+}
+.monpanel .panelhead h2 {
+  font-size: 14px;
+  white-space: normal;
+}
+.monpanel .panelhead .seg {
+  flex-wrap: nowrap;
+}
+.monpanel .seg button {
+  font-size: 11px;
+  padding: 3px 7px;
+}
+.monpanel .panelhead .link {
+  font-size: 11px;
+  min-height: 22px;
+}
+.plotbody,
+.moninner {
+  padding: 3px 15px 12px;
+}
+.monlegend {
+  gap: 12px;
+  min-height: 20px;
+  margin-bottom: 5px;
+  flex-wrap: wrap;
+}
+.monlegend span {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 10px;
+  color: var(--dim);
+}
+.monlegend i,
+.shareRow i,
+.statekey i {
+  width: 8px;
+  height: 8px;
+  border-radius: 2px;
+  display: inline-block;
+  flex: none;
+  background: var(--swatch);
+}
+.monplot {
+  display: grid;
+  grid-template-columns: 52px minmax(0, 1fr);
+  gap: 6px;
+  height: 108px;
+}
+.ticks {
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  text-align: right;
+  white-space: nowrap;
+  color: var(--muted);
+  font:
+    10px/1.1 ui-monospace,
+    monospace;
+  font-variant-numeric: tabular-nums;
+}
+.daybars {
+  display: flex;
+  align-items: end;
+  gap: clamp(1px, 0.45vw, 7px);
+  padding: 0 4px;
+  background: repeating-linear-gradient(
+    to top,
+    var(--line) 0 1px,
+    transparent 1px 50%
+  );
+}
+.daybars button {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: end;
+  justify-content: center;
+  height: 100%;
+  border-radius: 3px;
+}
+.daybars button:hover,
+.daybars button:focus-visible {
+  background: var(--hover);
+}
+.stackcol {
+  display: flex;
+  flex-direction: column-reverse;
+  width: 80%;
+  max-width: 40px;
+  height: 100%;
+}
+.stackcol i:last-child {
+  border-radius: 3px 3px 0 0;
+}
+.monaxis {
+  display: flex;
+  justify-content: space-between;
+  margin: 6px 0 0 58px;
+  color: var(--muted);
+  font:
+    10px/1.3 ui-monospace,
+    monospace;
+}
+.lineplot {
+  height: 85px;
+}
+.lineplot svg {
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+}
+.costbody {
+  display: grid;
+  grid-template-columns: minmax(85px, 0.87fr) minmax(0, 1.3fr);
+  align-items: center;
+  gap: 12px;
+  min-height: 144px;
+  padding: 4px 15px 13px;
+}
+.costring {
+  width: min(117px, 100%);
+  aspect-ratio: 1;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  justify-self: center;
+  background: var(--ring);
+}
+.costring > div {
+  width: 73%;
+  height: 73%;
+  border-radius: 50%;
+  background: var(--paper);
+  display: grid;
+  place-content: center;
+  text-align: center;
+}
+.costring small {
+  font-size: 10px;
+  color: var(--dim);
+}
+.costring b {
+  font-size: clamp(12px, 1.3vw, 20px);
+  font-variant-numeric: tabular-nums;
+}
+.shareRow,
+.statekey,
+.healthrow {
+  width: 100%;
+  font-size: 12px;
+  gap: 7px;
+  min-height: 26px;
+  border-radius: 4px;
+}
+.shareRow:hover,
+.statekey:hover,
+.healthrow:hover,
+.logrow:hover,
+.monitorTask:hover {
+  background: var(--hover);
+}
+.shareRow b,
+.statekey b,
+.healthrow strong {
+  margin-left: auto;
+  font-variant-numeric: tabular-nums;
+}
+.shareRow span {
+  overflow-wrap: anywhere;
+}
+.costlist {
+  min-width: 0;
+}
+.moninner p {
+  font-size: 12px;
+  color: var(--dim);
+  margin: 5px 0;
+}
+.budgetvalue {
+  display: flex;
+  align-items: baseline;
+  gap: 5px;
+}
+.budgetvalue b {
+  font:
+    600 23px/1.25 Inter,
+    "PingFang SC",
+    sans-serif;
+}
+.budgetvalue small {
+  font-size: 11px;
+  color: var(--dim);
+}
+.budgettrack,
+.statebar,
+.ranklist > div > div,
+.healthrow > i {
+  height: 6px;
+  border-radius: 4px;
+  background: var(--subtle);
+  overflow: hidden;
+}
+.budgettrack {
+  margin: 8px 0;
+}
+.budgettrack i,
+.ranklist i,
+.healthrow b {
+  display: block;
+  height: 100%;
+  border-radius: inherit;
+}
+.statebar {
+  display: flex;
+  gap: 2px;
+  height: 10px;
+  margin: 5px 0 9px;
+}
+.statekeys {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 2px 12px;
+}
+.statekey {
+  font-size: 11px;
+}
+.statekey i {
+  width: 6px;
+  height: 6px;
+}
+.ranklist > div {
+  display: grid;
+  grid-template-columns: minmax(58px, 1fr) minmax(40px, 1.8fr) auto;
+  align-items: center;
+  gap: 8px;
+  font-size: 12px;
+  min-height: 28px;
+}
+.ranklist b {
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+}
+.healthrow {
+  display: grid;
+  grid-template-columns: 65px 1fr 45px;
+  gap: 12px;
+  min-height: 26px;
+}
+.healthrow b {
+  background: var(--chart-green);
+}
+.healthrow:nth-child(2) b {
+  background: var(--warning);
+}
+.healthrow:nth-child(3) b {
+  background: var(--danger);
+}
+.health > small {
+  display: block;
+  margin-top: 6px;
+}
+.moninner .contextbar {
+  display: flex;
+  height: 15px;
+  margin: 8px 0 12px;
+  border-radius: 4px;
+  overflow: hidden;
+  gap: 1px;
+}
+.contextKey {
+  display: flex;
+  justify-content: space-between;
+  font-size: 12px;
+  padding: 3px 0;
+}
+.contextKey span {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.contextKey i {
+  width: 7px;
+  height: 7px;
+  border-radius: 2px;
+}
+.monlower {
+  margin-top: 11px;
+}
+.agentgrid {
+  padding: 0 14px 11px;
+}
+.agentgrid > div,
+.agentgrid > button {
+  display: grid;
+  width: 100%;
+  grid-template-columns: minmax(90px, 1.4fr) repeat(3, minmax(42px, 0.85fr));
+  gap: 5px;
+  align-items: center;
+  text-align: right;
+  font-size: 12px;
+  padding: 5px 2px;
+}
+.agentgrid > div {
+  font-size: 10px;
+  color: var(--dim);
+}
+.agentgrid > button {
+  border-top: 1px solid var(--line);
+}
+.agentgrid > button:hover {
+  background: var(--hover);
+}
+.agentgrid :is(b, span):first-child {
+  text-align: left;
+}
+.definitions h3 {
+  margin: 12px 0 4px;
+}
+.definitions p,
+.monitorTask small,
+.logrow small {
+  color: var(--muted);
+  font-size: 12px;
+}
+.monitorTask,
+.logrow {
+  width: 100%;
+  padding: 10px 4px;
+  gap: 9px;
+  text-align: left;
+  border-bottom: 1px solid var(--hover);
+}
+.monitorTask {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  gap: 2px;
+}
+.monitorTask small {
+  grid-row: 2;
+  grid-column: 1;
+  overflow-wrap: anywhere;
+}
+.monitorTask svg {
+  grid-row: 1/3;
+  grid-column: 2;
+}
+.logrow span {
+  display: grid;
+  flex: 1;
+  min-width: 0;
+}
+.logrow em {
+  font-size: 11px;
+  font-style: normal;
+}
+.ledgerfilters {
+  margin-bottom: 8px;
+}
+.modalfoot small {
+  align-self: center;
+  color: var(--muted);
+}
+.plotbody .monaxis:has(span:only-child) {
+  justify-content: center;
+}
+@media (max-width: 1120px) {
+  .monwide {
+    grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr);
+  }
+  .montrio {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .montrio .monpanel:last-child {
+    grid-column: 1/-1;
+  }
+  .costbody {
+    gap: 8px;
+  }
+  .monstat {
+    padding: 10px;
+  }
+  .monstat .spark {
+    max-width: 35px;
+  }
+  .monpanel .panelhead {
+    padding-inline: 12px;
+  }
+  .monfilters > div {
+    gap: 6px;
+  }
+}
+@media (max-width: 860px) {
+  .monstats {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .monwide {
+    grid-template-columns: 1fr;
+  }
+  .montrio {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+  .montrio .monpanel:last-child {
+    grid-column: auto;
+  }
+  .montrio .statekeys {
+    grid-template-columns: 1fr;
+  }
+  .costbody {
+    grid-template-columns: minmax(85px, 0.5fr) 1fr;
+  }
+  .monplot {
+    height: 103px;
+  }
+  .lineplot {
+    height: 82px;
+  }
+  .monstat .spark {
+    max-width: 54px;
+  }
+}
+@media (max-width: 700px) {
+  .monfilters {
+    align-items: flex-start;
+    flex-wrap: wrap;
+  }
+  .monfilters > div {
+    flex: 1 1 230px;
+  }
+  .monfilters .link {
+    min-height: 28px;
+  }
+  .montrio {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .montrio .statekeys {
+    grid-template-columns: 1fr 1fr;
+  }
+  .monpanel .panelhead {
+    flex-wrap: wrap;
+  }
+  .monstat {
+    gap: 3px;
+  }
+  .monstat span {
+    font-size: 11px;
+  }
+  .monstat small {
+    font-size: 10px;
+  }
+  .monstat .spark {
+    width: 28px;
+  }
+  .monplot {
+    grid-template-columns: 50px minmax(0, 1fr);
+  }
+  .monaxis {
+    margin-left: 56px;
+  }
+  .daybars {
+    gap: 2px;
+  }
+  .logrow {
+    flex-wrap: wrap;
+  }
+  .logrow em {
+    font-size: 10px;
+  }
+  .monfilters label {
+    display: inline-flex;
+    align-items: center;
+    gap: 3px;
+  }
+  .monfilters select {
+    max-width: 106px;
+  }
+  .agentgrid {
+    padding-inline: 9px;
+  }
+  .agentgrid > div,
+  .agentgrid > button {
+    font-size: 10px;
+    grid-template-columns: minmax(75px, 1.25fr) repeat(3, minmax(40px, 0.8fr));
+  }
+}

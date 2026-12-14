@@ -91,3 +91,15 @@ func TestCatalogSelectsEffectivePriceAndEnabledRoute(t *testing.T) {
 	}
 	exec(`rollback to savepoint before_price_edit`)
 }
+
+func TestRunRouteDoesNotRestoreRevokedCandidates(t *testing.T) {
+	fallback := "second"
+	allowed := []Candidate{{ModelID: "other"}, {ModelID: "second", Priority: 2}, {ModelID: "first", Priority: 7}}
+	selected := routeCandidates(allowed, "first", &fallback)
+	if len(selected) != 2 || selected[0].ModelID != "first" || selected[0].Priority != 0 || selected[1].ModelID != "second" || selected[1].Priority != 1 {
+		t.Fatalf("unexpected team order: %v", selected)
+	}
+	if len(routeCandidates(allowed[:1], "first", &fallback)) != 0 || allowed[2].Priority != 7 {
+		t.Fatal("revoked or mutated enterprise candidates")
+	}
+}

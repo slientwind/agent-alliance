@@ -394,8 +394,9 @@ func verifyProjectSessionStream(t *testing.T, ctx context.Context, db *pgxpool.P
 		t.Fatalf("authorized teammate did not receive only the new delta: %q", sharedDelta)
 	}
 	lookupTestSQL(t, ctx, db, "delete from team_members t using projects p where p.id=$1 and (p.team_id,t.member_id)=(t.team_id,$2)", project, viewer)
-	cleared := readDraftFrame(t, shared, func(frame string) bool { return strings.Contains(frame, "event: session.snapshot") })
-	if !strings.Contains(cleared, `"drafts":[]`) || strings.Contains(cleared, first) || strings.Contains(cleared, second) {
+	// Leaving the team revokes the space membership, including access to the session itself.
+	cleared := readDraftFrame(t, shared, func(frame string) bool { return strings.Contains(frame, "event: access-ended") })
+	if strings.Contains(cleared, first) || strings.Contains(cleared, second) {
 		t.Fatalf("cleared teammate view retained draft contents: %q", cleared)
 	}
 	for _, reader := range []*bufio.Scanner{resumed, parallel} {

@@ -29,7 +29,7 @@ const licenseLabels: Record<string, string> = { unknown: "许可证未知", comm
 const activityLabels: Record<string, string> = { recent: "近 3 个月更新", updated_this_year: "近一年更新", older_than_year: "超过一年未更新", unknown: "更新日期未知" };
 const scanLabels = { pending: "正在配置", ready: "等待扫描", running: "扫描中", completed: "扫描完成", failed: "扫描失败", skipped: "等待下次扫描", paused: "已暂停" };
 
-export function EcosystemMarket() {
+export function EcosystemMarket({ kind, view = "ecosystem" }: { kind?: Entry["kind"]; view?: string } = {}) {
   const [entries, setEntries] = useState<Entry[]>();
   const [scans, setScans] = useState<Scan[]>([]);
   const [scanError, setScanError] = useState("");
@@ -78,8 +78,10 @@ export function EcosystemMarket() {
     }
   }
 
+  const visible = entries?.filter(item => (!kind || item.kind === kind) &&
+    (view === "available" ? item.package && !item.retired : view === "records" ? item.request || item.package : true));
   return <section className="ecosystem-catalog" aria-label="生态发现市场">
-    <h2>生态发现市场</h2>
+    <h2>{view === "available" ? "已准入资源" : view === "records" ? "准入记录" : "在线发现"}</h2>
     {scanError && <p role="status">{scanError}</p>}
     {scans.length > 0 && <section className="ecosystem-scan-status" aria-label="定期扫描状态">
       <ul>{scans.map(scan => <li key={scan.id}>
@@ -90,8 +92,8 @@ export function EcosystemMarket() {
     {error && <p role="alert">{error}</p>}
     {notice && <p role="status">{notice}</p>}
     {!entries && !error && <p role="status">正在读取目录…</p>}
-    {entries?.length === 0 && <p>暂无发现的生态条目。</p>}
-    {entries?.map(entry => <article className="card" key={entry.id} aria-label={`${entry.name} ${entry.version}`}>
+    {visible?.length === 0 && <p>暂无发现的生态条目。</p>}
+    {visible?.map(entry => <article className="card" key={entry.id} aria-label={`${entry.name} ${entry.version}`}>
       <h3>{entry.name}</h3>
       {entry.description && <p>{entry.description}</p>}
       <p>{[kindLabels[entry.kind], entry.source, entry.version, entry.activity && activityLabels[entry.activity]].filter(Boolean).join(" · ")}</p>

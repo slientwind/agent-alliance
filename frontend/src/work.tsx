@@ -1,4 +1,4 @@
-import { CollaborationBoard } from "./collaboration-task";
+import { CollaborationBoard } from "./coordination-board";
 import { AggregationScope } from "./aggregation-scope";
 import { fileFormats } from "./output-operations";
 import { PlanningInputs, planningRequestKey, selectedPins, type PlanningPin } from "./planning-inputs";
@@ -62,6 +62,7 @@ type Props = {
   mutationAnchor: string;
   mayCaptureEvaluation: boolean;
   mayArchiveReviewed: boolean;
+  historyVisible?: boolean;
   drafts: DraftFragment[];
   uploadedPins?: PlanningPin[];
   planningSubmitted: (uploads?: PlanningPin[]) => void;
@@ -88,7 +89,7 @@ type Props = {
   reloadCatalog: () => Promise<void>;
 };
 export function Work({
-  p, threadRef, sourcesRevision, canvasArtifact, openArtifact, openCitation, mutationAnchor, mayCaptureEvaluation, mayArchiveReviewed, drafts, uploadedPins, planningSubmitted,
+  p, threadRef, sourcesRevision, canvasArtifact, historyVisible, openArtifact, openCitation, mutationAnchor, mayCaptureEvaluation, mayArchiveReviewed, drafts, uploadedPins, planningSubmitted,
   revisions,
   changeRevision,
   budgetDraft,
@@ -221,13 +222,31 @@ export function Work({
       team: "",
       model: "",
     });
-  const sharedTask = p.collaboration || (p.spaceKind === "team" && (p.participants.length > 1 || (p.plan?.nodes.length ?? 0) > 1));
+  const mayReviewArtifact = (a: Project["artifacts"][number]) =>
+    p.stage === "review" && (p.canReviewContent ?? p.canReview) && !a.draftBlock &&
+    (!a.approved || hasSourceReview(a) || (!!p.takeoverAssignment && a.needsTakeoverReview)) &&
+    !a.feedback.some(blocksApproval);
+  const mayDeliver = !historyVisible && p.reviewer === user.id && p.stage === "review" && deliveryReady &&
+    deliveryCandidates.length > 0 && !p.distributionCases.some(c => c.current && held(c.state)) &&
+    !p.artifacts.some(hasSourceReview) && deliveryCandidates.every(a =>
+      a.approved && !a.needsTakeoverReview && !hasSourceReview(a) && !a.feedback.some(blocksApproval));
+  const sharedTask = p.collaboration || !!p.stepQuestions?.length || (p.spaceKind === "team" && (p.participants.length > 1 || (p.plan?.nodes.length ?? 0) > 1));
   const previousFormats = p.suggestion?.requiredOutputs ?? p.previousPlanningOutputs ??
     [p.suggestion?.requiredOutput ?? p.previousPlanningOutput].filter((f): f is string => !!f);
   return (
     <div className="thread" ref={threadRef}>
       <h1>{p.title}</h1>
-      {sharedTask && <CollaborationBoard project={p} openArtifact={openArtifact} />}
+      {sharedTask && <div className="room-action">
+        <strong>{p.planVersion ? "方案 v" + p.planVersion : "待定分工"}</strong>
+        <button type="button" onClick={() => {
+          const next = document.querySelector<HTMLButtonElement>(".coord-next");
+          if (next) next.click();
+          else document.querySelector(p.stage === "plan" && !planDraft ? "#authorize-plan" : ".coordination")?.scrollIntoView({ block: "center" });
+        }}>{p.stage === "plan" && p.owner === user.id ? "核对分工与授权" : "查看当前步骤"}</button>
+      </div>}
+      {!!p.handledSteps?.length && <details className="card"><summary>步骤办理回执 · {p.handledSteps.length}</summary>
+        <ul>{p.handledSteps.map(item=><li key={item.anchor} tabIndex={-1} id={item.anchor}>
+          {item.reason} · {item.actor} · {new Date(item.at).toLocaleString()}</li>)}</ul></details>}
       {p.spaceKind === "team" && <SystemMutations project={p.id} revision={p.revision} anchor={mutationAnchor} refresh={refresh} />}
       {p.run?.general && ["running", "paused"].includes(p.run.status) &&
         <ToolApprovals key={p.id} project={p} refresh={refresh} />}
@@ -266,6 +285,8 @@ export function Work({
             <GlossaryCorrection project={p.id} message={m.seq} />}
         </article>
       ))}
+      {sharedTask && <CollaborationBoard key={"board/" + p.id + "/" + p.planVersion} project={p} user={user} sources={sources}
+        openArtifact={openArtifact} mayReviewArtifact={mayReviewArtifact} mayDeliver={mayDeliver} showPeople={() => showOptions("people")} refresh={refresh} />}
       {p.run && (p.run.draftAvailable || drafts.length > 0) && ["queued", "running", "reconcile"].includes(p.run.status) && (
         <LiveDrafts drafts={drafts} />
       )}
@@ -506,8 +527,8 @@ export function Work({
       />
       {(["brief", "plan"].includes(p.stage) || planDraft) &&
         p.owner === user.id && (
-          <details className="card" ref={planSection} open={p.stage === "brief" || !!planDraft}>
-            <summary>拟定协作方案</summary>
+          <details className="card" ref={planSection} id="coordination-plan" tabIndex={-1} open={p.stage === "brief" || !!planDraft}>
+            <summary>{sharedTask ? "微调分工" : "拟定协作方案"}</summary>
             <PlanEditor
               draft={planDraft}
               change={changePlanDraft}
@@ -542,7 +563,7 @@ export function Work({
             />
           </details>
         )}
-      {p.plan && (
+      {p.plan && p.plan.nodes.length > 0 && (
         <section className="card">
           <h2>协作方案 v{p.planVersion}</h2>
           <p>{p.plan.brief}</p>
@@ -602,7 +623,7 @@ export function Work({
             {p.plan.nodes.map((n, i) => {
               const chosen = n.toolChoice?.selected === 2 ? n.toolChoice : n;
               return (
-              <li key={i}>
+              <li key={i} tabIndex={-1} id={"coordination-choice-"+(i+1)}>
                 {n.toolChoice ? <strong>{n.operation === "aggregate" ? "汇总报表" : n.operation === "text" ? "文本任务分派" : "文件制作"}</strong> : (
                   <>{n.name} · v{n.revision}{n.lookupPhase === "search" ? " · 检索依据" : n.lookupPhase === "answer_calc" ? " · 引文金额核算" : n.lookupPhase === "answer" ? " · 据原文回答" : n.lookupPhase === "review_evidence" ? " · 再次核对新依据" : n.lookupPhase === "synthesize" ? " · 有新增原文时续答" : ""}</>
                 )}
@@ -683,7 +704,7 @@ export function Work({
           {p.stage === "plan" && p.owner === user.id && planDraft?.templateUpdate && <p role="status">请保存或丢弃正在编辑的新版方案，再确认执行。</p>}
           {p.stage === "plan" && p.owner === user.id && !planDraft?.templateUpdate && (
             <form
-              key={p.revision + ":" + JSON.stringify(p.plan.quote)}
+              id="authorize-plan" key={p.revision + ":" + JSON.stringify(p.plan.quote)}
               onSubmit={(e) => {
                 e.preventDefault();
                 if (missingPicture) return;
@@ -784,7 +805,7 @@ export function Work({
       )}
       {p.run && (
         <details
-          className="card"
+          id="coordination-calls" tabIndex={-1} className="card"
           open={
             p.run.attempts.some((a) => a.callReview?.inputIssues?.length || a.callReview?.inputIssue || a.remote?.detail === "remote_step_input") || undefined
           }
@@ -911,7 +932,7 @@ export function Work({
         </section>
       )}
       {p.run?.indexWaits?.map(wait => (
-        <section className="card" key={wait.step} aria-label={`步骤 ${wait.step} 的资料索引进度`}>
+        <section className="card" key={wait.step} tabIndex={-1} id={"coordination-index-"+wait.step} aria-label={`步骤 ${wait.step} 的资料索引进度`}>
           <p role="status">{wait.automatic
             ? `步骤 ${wait.step} 正在等待资料索引，其他就绪步骤继续。`
             : `步骤 ${wait.step} 的自动等待已结束，可重新核对原资料。`}</p>
@@ -925,7 +946,7 @@ export function Work({
         </section>
       ))}
       {p.run?.dispatchWaits?.map(wait => (
-        <section className="card" key={`dispatch-${wait.waitRevision}`} aria-label={`步骤 ${wait.step} 的执行条件`}>
+        <section tabIndex={-1} id={`dispatch-${p.run!.id}-${wait.step}-${wait.waitRevision}`} className="card" key={`dispatch-${wait.waitRevision}`} aria-label={`步骤 ${wait.step} 的执行条件`}>
           <h2>步骤 {wait.step} · 待核对执行条件</h2>
           <p>{wait.name} v{wait.revision}。{wait.detail}</p>
           {p.run?.status === "running" && <p role="status">其他就绪步骤可继续。此步骤按原方案核对后续执行条件。</p>}
@@ -934,12 +955,20 @@ export function Work({
               "runs/" + p.run!.id + "/step-dispatch/recheck", "POST",
               { step: wait.step, expected: p.run!.controlRevision, waitRevision: wait.waitRevision },
               { "Idempotency-Key": `dispatch-recheck/${p.run!.id}/${p.run!.controlRevision}/${wait.step}/${wait.waitRevision}` },
-            ))}>核对执行条件</button>
+            ))}>{wait.reason === "connection_failed" ? "仅重试此步骤" : "核对执行条件"}</button>
           )}
+          {p.run?.dispatchAlternatives?.filter(option=>option.step===wait.step).map(option=><details key={option.agent}>
+            <summary>改派给方案中的备用 Agent</summary>
+            <p>第 {wait.step} 步将由 {option.name} v{option.revision} 接收原方案固定的输入。
+              {option.estimate==null ? "本次费用需核对。" : "预计 ¥"+option.estimate+" / 次。"}其他步骤继续按原方案执行。</p>
+            <button disabled={busy} onClick={()=>void perform(()=>api("runs/"+p.run!.id+"/step-dispatch/recheck","POST",{
+              step:wait.step,expected:p.run!.controlRevision,waitRevision:wait.waitRevision,replacement:option.agent,replacementRevision:option.revision
+            },{"Idempotency-Key":["swap",p.run!.id,wait.step,wait.waitRevision,option.agent,option.revision].join("/")}))}>确认改派此步骤</button>
+          </details>)}
         </section>
       ))}
       {p.run?.ruleWaits?.map(wait => (
-        <section className="card" key={wait.waitRevision} aria-label={`步骤 ${wait.step} 的团队规则`}>
+        <section className="card" key={wait.waitRevision} tabIndex={-1} id={"coordination-rule-"+wait.step} aria-label={`步骤 ${wait.step} 的团队规则`}>
           <h2>步骤 {wait.step} · 团队规则待核对</h2>
           <p>已采用的规则 v{wait.ruleRevision} 已失效。</p>
           {wait.rebuildRequired ? (
@@ -967,7 +996,7 @@ export function Work({
         <RuleBranchReview key={p.run.id} run={p.run.id} busy={busy} perform={perform}/>
       )}
       {p.run?.ruleBranchRebuild && <RuleBranchSummary steps={p.run.ruleBranchRebuild.steps}/>}
-      {p.run && p.owner===user.id && (p.run.receiptRequests ?? (p.run.receiptRequest ? [p.run.receiptRequest] : [])).map(request => (
+      {p.run && (p.run.receiptRequests ?? (p.run.receiptRequest ? [p.run.receiptRequest] : [])).filter(request => request.canSubmit ?? (p.owner===user.id)).map(request => (
         <SourceReceipt key={`${p.run?.id}:${p.run?.controlRevision}:${request.step}:${request.receiptRevision ?? 0}`}
           project={p} request={request} sources={sources} busy={busy} perform={perform} reloadSources={reloadSources}/>
       ))}
@@ -1038,13 +1067,7 @@ export function Work({
           key={a.id}
           tabIndex={-1}
           id={
-            p.stage === "review" &&
-            p.canReview &&
-            !a.draftBlock &&
-            (!a.approved ||
-              hasSourceReview(a) ||
-              (p.takeoverAssignment && a.needsTakeoverReview)) &&
-            !a.feedback.some(blocksApproval)
+            mayReviewArtifact(a)
               ? "review-" + a.id + "-" + a.version
               : undefined
           }
@@ -1167,7 +1190,7 @@ export function Work({
             perform={perform}
             refresh={refresh}
           />}
-          {p.stage === "review" && p.canReview && !a.draftBlock && (
+          {!historyVisible && p.stage === "review" && (p.canReviewContent ?? p.canReview) && !a.draftBlock && (
             <div className="actions">
               {(!a.approved ||
                 (p.takeoverAssignment && a.needsTakeoverReview)) &&
@@ -1193,19 +1216,7 @@ export function Work({
           )}
         </article>
       ))}
-      {p.reviewer === user.id &&
-        p.stage === "review" &&
-        deliveryReady &&
-        deliveryCandidates.length > 0 &&
-        !p.distributionCases.some((c) => c.current && held(c.state)) &&
-        !p.artifacts.some(hasSourceReview) &&
-        deliveryCandidates.every(
-          (a) =>
-            a.approved &&
-            !a.needsTakeoverReview &&
-            !hasSourceReview(a) &&
-            !a.feedback.some(blocksApproval),
-        ) && (
+      {mayDeliver && (
           <DeliveryConfirmation
             project={p}
             busy={busy}

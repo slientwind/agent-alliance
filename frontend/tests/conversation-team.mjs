@@ -18,6 +18,10 @@ try {
       baseURL: origin,
       viewport: { width, height },
     });
+    const navigateTo = async name => {
+      if (width <= 390) await page.getByRole("button", { name: "打开导航" }).click();
+      await page.getByRole("button", { name, exact: true }).click();
+    };
     if (width === 320)
       await page.addInitScript(() => Object.defineProperty(Intl, "Segmenter", {value: undefined}));
     const north = {
@@ -356,12 +360,12 @@ try {
     await page.reload();
     await text.fill(goal);
     await select.waitFor();
-    await page.getByRole("button", {name: "我的工作区"}).click();
+    await navigateTo("我的工作区");
     const workspace = page.getByRole("main", {name: "我的工作区"});
     assert.equal(await workspace.getByRole("button", {name: "企业管理"}).count(), 0);
     await workspace.getByText("协作与授权", {exact: true}).click();
     await workspace.getByRole("button", {name: "更改项目归属"}).click();
-    assert.ok(await select.evaluate(el => el === document.activeElement));
+    await page.locator(".compose-team select:focus").waitFor();
     await select.selectOption(south.id);
     await launch.click();
     assert.equal(await picker.locator(".agent-choice strong").first().textContent(), "采购培训封面");
@@ -394,9 +398,9 @@ try {
     assert.equal(await text.inputValue(), goal);
     await page.reload();
     await text.fill("保留本次简报需求");
-    await page.getByRole("button", {name:"我的工作区"}).click();
+    await navigateTo("我的工作区");
     await page.getByRole("button", {name:"团队能力库", exact:true}).click();
-    const library = page.getByRole("main", {name: "Agent 广场"});
+    const library = page.getByRole("main", {name: "Agent 目录"});
     await library.getByText("归属团队 · "+north.name, {exact:true}).waitFor();
     assert.equal(await library.locator("#library-agent-offline").getByRole("button",{name:/开始对话/}).count(),0);
     await library.getByRole("button",{name:"使用文字助手 v2 开始对话"}).click();
@@ -478,7 +482,7 @@ try {
     }
     await picker.getByRole("button", { name: "内置 Agent 模板" }).click();
     const templates = page.getByRole("main", { name: "内置 Agent 模板" });
-    const scope = templates.getByLabel("模板归属及费用承担方");
+    const scope = templates.getByLabel("模板团队");
     await scope.waitFor();
     assert.equal(await scope.inputValue(), "");
     assert.equal(templateReads.length, 0);
@@ -500,8 +504,8 @@ try {
     await text.fill(coverBrief);
     await useCover.click();
     await page.locator(".picked-agent").getByText(south.name + "承担费用").waitFor();
-    await page.getByRole("button", { name: "我的工作区" }).click();
-    await page.getByRole("button", { name: "企业管理", exact: true }).click();
+    await navigateTo("我的工作区");
+    await navigateTo("企业管理");
     const enterprise = page.getByRole("main", { name: "企业管理" });
     const advanced = enterprise.getByRole("button", { name: "高级设置", exact: true });
     const resourceSection = enterprise.getByRole("button", { name: "模型与 Agent", exact: true });
@@ -538,10 +542,10 @@ try {
     await directSend;
     assert.equal(submissions.at(-1).team, primary.id);
     assert.equal(await select.count(), 0);
-    await page.getByRole("button", {name: "我的工作区"}).click();
+    await navigateTo("我的工作区");
     await workspace.getByText("协作与授权", {exact: true}).click();
     assert.equal(await workspace.getByRole("button", {name: "更改项目归属"}).count(), 0);
-    await page.getByRole("button", {name: "企业管理", exact: true}).click();
+    await navigateTo("企业管理");
     await Promise.all([
       page.waitForResponse(r => r.url().endsWith("/api/teams")),
       usagePage.click(),

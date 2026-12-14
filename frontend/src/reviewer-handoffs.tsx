@@ -92,7 +92,7 @@ export function HandoffQueueActions({
   return (
     <>
       {pending && (
-        <section className="card">
+        <section tabIndex={-1} id={"handoff-" + pending.id} className="card">
           <strong>
             {pending.emergency ? "异常接管提名" : "最终确认权转交"} · 待接受
           </strong>
@@ -211,7 +211,7 @@ export function HandoffQueueActions({
           <summary>确认职责变更记录 · {p.handoffs.length}</summary>
           <ul>
             {p.handoffs.map((h) => (
-              <li key={h.id}>
+              <li key={h.id} tabIndex={-1} id={h.state === "pending" ? undefined : "handoff-" + h.id}>
                 {h.previous} → {h.next} · {labels[h.state]}
                 <small>
                   {new Date(h.created).toLocaleString()} · {h.by}提名 ·{" "}

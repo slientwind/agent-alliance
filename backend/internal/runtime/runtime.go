@@ -90,8 +90,9 @@ func Collaborate(ctx workflow.Context, run string) error {
 }
 
 type Activities struct {
-	Catalog resources.Catalog
-	Hot     hotstream.Publisher
+	DispatchParallelism int
+	Catalog             resources.Catalog
+	Hot                 hotstream.Publisher
 }
 
 type turnMode int
@@ -215,6 +216,15 @@ func (a Activities) executeStep(ctx context.Context, step Step, mode turnMode) (
 			return err
 		}
 		result.More = step.Ordinal < d.maximum
+		var ticket *int64
+		if stepDispatchWait {
+			// Preserve the original queue position if this attempt still lacks
+			// a slot. Any other wait or terminal transition releases the ticket.
+			err := tx.QueryRow(ctx, "delete from space_dispatch_queue where (run_id,ordinal)=($1,$2) returning ticket", step.Run, step.Ordinal).Scan(&ticket)
+			if err != nil && err != pgx.ErrNoRows {
+				return err
+			}
+		}
 		if runState != "queued" && runState != "running" {
 			result.Stop = runEnded(runState)
 			result.Wait = !result.Stop
@@ -262,7 +272,7 @@ func (a Activities) executeStep(ctx context.Context, step Step, mode turnMode) (
 			result.Wait = true
 			return setState(ctx, tx, step, d.project, "reconcile", "input_rejected", "工具已拒绝输入，请核对本次回执。")
 		}
-		redo := (invocationStatus == "unknown" || invocationStatus == "input_rejected") && authorization != nil
+		redo := (invocationStatus == "unknown" || invocationStatus == "input_rejected" || invocationStatus == "not_dispatched") && authorization != nil
 		if redo && fieldCorrection {
 			// Reviewer handoffs take the project lock before changing its
 			// assigned reviewer. Check again under that same lock before
@@ -338,7 +348,7 @@ func (a Activities) executeStep(ctx context.Context, step Step, mode turnMode) (
 			result.Wait = true
 			return setState(ctx, tx, step, d.project, "blocked", "resource_denied", "项目访问已失效")
 		}
-		d.canWaitForDispatch = stepDispatchWait && !d.change && invocationStatus == ""
+		d.canWaitForDispatch = stepDispatchWait && !d.change && (invocationStatus == "" || invocationStatus == "not_dispatched")
 		if ok, err := checkAgentEvidence(ctx, tx, step, &result, d); !ok || err != nil {
 			return err
 		}
@@ -440,6 +450,7 @@ func (a Activities) executeStep(ctx context.Context, step Step, mode turnMode) (
 		if err := tx.QueryRow(ctx, "select call_operation($1,$2,$3)", step.Run, step.Ordinal, attempt).Scan(&m.Operation); err != nil {
 			return err
 		}
+		m.RetryConnection = d.canWaitForDispatch && d.memberDraft && !m.External && m.Tool == nil && m.OutputOperation == "text"
 		d.model = m
 		d.prompt = prompt
 		officeChoice := selector != nil && m.Tool != nil && m.Tool.Operation != "aggregate"
@@ -643,6 +654,16 @@ func (a Activities) executeStep(ctx context.Context, step Step, mode turnMode) (
 				return parkDispatchStep(ctx, tx, step, d, "resource_denied", "项目授权次数已用完，请提供方重新授权")
 			}
 		}
+		if stepDispatchWait {
+			admitted, err := claimSpaceSlot(ctx, tx, step, d.project, ticket)
+			if err != nil {
+				return err
+			}
+			if !admitted {
+				result.Wait = true
+				return nil
+			}
+		}
 		if err = billing.Reserve(ctx, tx, billing.Operation{Key: m.Operation, Kind: kind, Actor: d.actor, Team: m.Team, Resource: m.BudgetID, SourceRevision: m.SourceRevision, SourceName: m.Name, Run: step.Run, Project: d.project, Estimate: m.Estimate, AllowUnknown: d.change || step.Ordinal <= d.maximum}); err != nil {
 			var problem web.Problem
 			if errors.As(err, &problem) {
@@ -838,6 +859,16 @@ func (a Activities) executeStep(ctx context.Context, step Step, mode turnMode) (
 			result.Wait = true
 			if err := resources.ObserveKeyRejection(ctx, tx, d.model, callErr); err != nil {
 				return err
+			}
+			if status == "running" && d.model.RetryConnection && errors.Is(callErr, resources.ErrModelNotConnected) {
+				if err := billing.CancelUndispatched(ctx, tx, d.model.Operation); err != nil {
+					return err
+				}
+				if _, err := tx.Exec(ctx, "update invocations set status='not_dispatched',diagnostic=$3,ended_at=now() where run_id=$1 and ordinal=$2", step.Run, step.Ordinal, resources.ErrModelNotConnected.Error()); err != nil {
+					return err
+				}
+				d.canWaitForDispatch = true
+				return parkDispatchStep(ctx, tx, step, d, "connection_failed", "两次连接均未建立，模型尚未收到请求。服务恢复后可单独重试此步骤。")
 			}
 			var invalid *resources.ToolInputError
 			if errors.As(callErr, &invalid) {
@@ -1173,6 +1204,9 @@ func (a Activities) Dispatch(ctx context.Context, c client.Client) {
 		case <-ctx.Done():
 			return
 		case <-ticker.C:
+			if err := a.wakeSpaceStep(ctx, c); err != nil && ctx.Err() == nil {
+				slog.Warn("space dispatch wake pending")
+			}
 			if err := a.wakeIndexedLookup(ctx); err != nil && ctx.Err() == nil {
 				slog.Warn("lookup index wake pending")
 			}
@@ -1240,6 +1274,7 @@ func (a Activities) signalControl(ctx context.Context, c client.Client) error {
 }
 
 type Node struct {
+	Parallelism         int
 	Ordinal             int
 	Dependencies        []int
 	Image               bool
@@ -1257,7 +1292,14 @@ type Node struct {
 }
 
 func (a Activities) Topology(ctx context.Context, run string) ([]Node, error) {
-	rows, err := a.Catalog.DB.Query(ctx, `select n.ordinal,case when cb.run_id is not null then array[]::integer[] else array(
+	limit := a.DispatchParallelism
+	if limit == 0 {
+		limit = 3
+	}
+	if _, err := a.Catalog.DB.Exec(ctx, "update runs set dispatch_parallelism=$2 where id=$1 and dispatch_parallelism is null", run, limit); err != nil {
+		return nil, err
+	}
+	rows, err := a.Catalog.DB.Query(ctx, `select r.dispatch_parallelism,n.ordinal,case when cb.run_id is not null then array[]::integer[] else array(
         select e.depends_on from node_edges e where(e.project_id,e.plan_version,e.ordinal)=(n.project_id,n.plan_version,n.ordinal)
         and not exists(select from rule_branch_steps b where (b.run_id,b.ordinal)=(r.id,e.depends_on) and b.mode='reuse')
         order by e.depends_on) end,agent_output_operation(ar)='png',n.lookup_phase in ('answer','review_evidence') and cb.run_id is null,n.lookup_phase='answer_calc' and cb.run_id is null,
@@ -1345,7 +1387,11 @@ func scheduleDAG(ctx workflow.Context, run string) error {
 				nodes[i].requirementEvidence = nodes[i].CheckpointEvidence && nodes[i].RequirementEvidence
 			}
 		}
-		return scheduleIndependentSteps(ctx, run, nodes, lookupTurns, localActions)
+		limit := 0
+		if parallel && len(nodes) > 0 && workflow.GetVersion(ctx, "bounded-dag-dispatch", workflow.DefaultVersion, 1) != workflow.DefaultVersion {
+			limit = nodes[0].Parallelism
+		}
+		return scheduleIndependentSteps(ctx, run, nodes, lookupTurns, localActions, limit)
 	}
 	for i := range nodes {
 		nodes[i].CheckpointText = false

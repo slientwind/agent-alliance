@@ -18,6 +18,7 @@ import (
 	"alliance/internal/channels"
 	"alliance/internal/database"
 	"alliance/internal/identity"
+	"alliance/internal/planner"
 	"alliance/internal/projects"
 	"alliance/internal/resources"
 	"alliance/internal/web"
@@ -123,6 +124,7 @@ func TestStepSourceReceiptsPostgres(t *testing.T) {
 	routes := http.NewServeMux()
 	auth := identity.Server{DB: db}
 	projects.Server{DB: db}.Routes(routes, auth)
+	planner.Server{Catalog: a.Catalog}.Routes(routes, auth)
 	feishu := channels.Feishu{DB: db, Vault: vault, App: "fixture-app", Secret: "fixture-secret", Encrypt: "fixture-encrypt",
 		Verify: "fixture-verify", Tenant: uuid.NewString(), Public: "https://workspace.example.invalid"}
 	feishu.Routes(routes, auth)
@@ -215,6 +217,66 @@ func TestStepSourceReceiptsPostgres(t *testing.T) {
 		t.Fatalf("snapshot did not project both step waits: %s", body)
 	}
 	initialControl := snapshot.Run.ControlRevision
+	// Each member follows the same API that the workspace and inbox use.
+	ownerToken, helperToken, helper := token, uuid.NewString(), uuid.NewString()
+	lookupTestSQL(t, ctx, db, "insert into members(id,email,display_name,password_hash,role) values($1,$2,'品控','unused','member')", helper, helper+"@example.invalid")
+	lookupTestSQL(t, ctx, db, "insert into project_memberships(project_id,member_id) values($1,$2)", project, helper)
+	lookupTestSQL(t, ctx, db, "insert into sessions(token_hash,member_id,expires_at) values($1,$2,now()+interval '3 minutes')", web.Hash(helperToken), helper)
+	steps := "/api/projects/" + project + "/steps/"
+	inbox := "/api/projects/review-inbox?project=" + project
+	var revision int
+	if err := db.QueryRow(ctx, "select revision from projects where id=$1", project).Scan(&revision); err != nil {
+		t.Fatal(err)
+	}
+	assignment := map[string]any{"step": 2, "planVersion": 1, "assignee": helper, "expected": revision}
+	token = helperToken
+	request("POST", steps+"assign", "", assignment, 403)
+	token = ownerToken
+	request("POST", steps+"assign", "", assignment, 200)
+	request("POST", steps+"assign", "", assignment, 409)
+	ask := map[string]any{"step": 2, "planVersion": 1, "assignee": helper, "question": "回函是否含运费？"}
+	qid := uuid.NewString()
+	request("POST", steps+"ask", qid, ask, 200)
+	request("POST", steps+"ask", qid, ask, 200)
+	ask["question"] = "另一个问题"
+	request("POST", steps+"ask", qid, ask, 409)
+	reply := map[string]string{"answer": "正式回函注明运费另计。"}
+	request("POST", steps+"answer/"+qid, "", reply, 403)
+	token = helperToken
+	if todo := request("GET", inbox, "", nil, 200); !strings.Contains(todo, qid) || !strings.Contains(todo, `"kind":"receipt"`) {
+		t.Fatalf("missing delegated tasks: %s", todo)
+	}
+	request("POST", steps+"answer/"+qid, "", reply, 200)
+	request("POST", steps+"answer/"+qid, "", reply, 200)
+	if todo := request("GET", inbox, "", nil, 200); strings.Contains(todo, qid) || !strings.Contains(todo, `"kind":"receipt"`) {
+		t.Fatalf("reply closed the wrong task: %s", todo)
+	}
+	token = ownerToken
+	if todo := request("GET", inbox, "", nil, 200); !strings.Contains(todo, `"kind":"reply"`) {
+		t.Fatal("asker did not receive the reply")
+	}
+	request("POST", steps+"read/"+qid, "", nil, 204)
+	if todo := request("GET", inbox, "", nil, 200); strings.Contains(todo, qid) {
+		t.Fatal("reply acknowledgement left an open notification")
+	}
+	// Removing and inviting the same person again must not restore old work.
+	returned := uuid.NewString()
+	request("POST", steps+"ask", returned, ask, 200)
+	lookupTestSQL(t, ctx, db, "delete from project_memberships where project_id=$1 and member_id=$2", project, helper)
+	token = helperToken
+	request("GET", "/api/projects/"+project, "", nil, 404)
+	lookupTestSQL(t, ctx, db, "insert into project_memberships(project_id,member_id) values($1,$2)", project, helper)
+	request("POST", steps+"answer/"+returned, "", reply, 403)
+	if todo := request("GET", inbox, "", nil, 200); strings.Contains(todo, `"kind":"receipt"`) {
+		t.Fatal("reinvited helper silently regained a receipt assignment")
+	}
+	token = ownerToken
+	request("POST", steps+"answer/"+returned, "", reply, 200)
+	if err := db.QueryRow(ctx, "select revision from projects where id=$1", project).Scan(&revision); err != nil {
+		t.Fatal(err)
+	}
+	assignment["expected"] = revision
+	request("POST", steps+"assign", "", assignment, 200)
 	path := "/api/runs/" + run
 	selected := projects.ReceiptSelection{Step: answer.Ordinal, ReceiptRevision: first, Source: shared, Version: 1, Excerpt: quote}
 	selection := request("GET", fmt.Sprintf("%s/receipt-passages?source=%s&step=2&version=1&receiptRevision=%d", path, shared, first), "", nil, 200)
@@ -225,10 +287,24 @@ func TestStepSourceReceiptsPostgres(t *testing.T) {
 	request("POST", path+"/lookup-receipts", "paused", selected, 409)
 	request("POST", path+"/control", "resume", map[string]any{"action": "resume", "expected": initialControl + 1, "reason": "fixture"}, 202)
 	selected.Expected = initialControl + 2
+	token = helperToken
 	request("POST", path+"/lookup-receipts", "approved-quote", selected, 202)
 	request("POST", path+"/lookup-receipts", "approved-quote", selected, 202)
+	request("POST", path+"/calculation-receipts", "wrong-step", projects.ReceiptSelection{Expected: selected.Expected, Step: 3, ReceiptRevision: money, Source: shared, Version: 1, Excerpt: firstPrice}, 403)
+	request("GET", fmt.Sprintf("%s/receipt-passages?source=%s&step=3&version=1&receiptRevision=%d", path, shared, money), "", nil, 404)
+	token = ownerToken
 	lookupTestSQL(t, ctx, db, "update controls set sent_at=now() where run_id=$1 and wake_ordinal is null", run)
 	lookupTestSQL(t, ctx, db, "insert into outbox(run_id,sent_at) values($1,now())", run)
+	// The worker polls a shared outbox. Leave other fixtures' signals
+	// untouched even when this scratch database is reused across test runs.
+	isolation, err := db.Begin(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer isolation.Rollback(ctx)
+	if _, err := isolation.Exec(ctx, "select id from controls where run_id<>$1 and sent_at is null for update skip locked", run); err != nil {
+		t.Fatal(err)
+	}
 	var signal receiptSignalCapture
 	if err := a.signalControl(ctx, &signal); err != nil || signal.workflow != "run/"+run ||
 		signal.channel != "control" || signal.signal != sourceReceiptPrefix+"2" {
@@ -283,12 +359,55 @@ func TestStepSourceReceiptsPostgres(t *testing.T) {
 		t.Fatalf("incorrect scoped recovery: plan=%d control=%d state=%s result=%q charges=%d wakes=%d other inputs=%d leaked=%d calls=%d: %v",
 			plan, control, state, result, charges, wakes, usedByOther, leaks.Load(), calls.Load(), err)
 	}
-	lookupTestSQL(t, ctx, db, "insert into reviews(artifact_id,version,reviewer) select id,1,$2 from artifacts where run_id=$1", run, actor)
-	var projectRevision int
-	if err := db.QueryRow(ctx, "select revision from projects where id=$1", project).Scan(&projectRevision); err != nil {
-		t.Fatal(err)
+	finance, financeToken := uuid.NewString(), uuid.NewString()
+	lookupTestSQL(t, ctx, db, "insert into members(id,email,display_name,password_hash,role) values($1,$2,'财务','unused','member')", finance, finance+"@example.invalid")
+	lookupTestSQL(t, ctx, db, "insert into project_memberships(project_id,member_id,can_review) values($1,$2,true)", project, finance)
+	lookupTestSQL(t, ctx, db, "insert into sessions(token_hash,member_id,expires_at) values($1,$2,now()+interval '2 minutes')", web.Hash(financeToken), finance)
+	var artifactIDs []string
+	if err := db.QueryRow(ctx, "select array_agg(id::text order by ordinal) from artifacts where run_id=$1", run).Scan(&artifactIDs); err != nil || len(artifactIDs) == 0 {
+		t.Fatalf("missing output: %v", err)
 	}
-	request("POST", "/api/projects/"+project+"/deliver", "", map[string]int{"expected": projectRevision}, 201)
+	for _, id := range artifactIDs {
+		review := "/api/projects/" + project + "/artifacts/" + id + "/review"
+		token = helperToken
+		request("POST", review, "", map[string]int{"expected_version": 1}, 403)
+		token = financeToken
+		request("POST", review, "", map[string]int{"expected_version": 2}, 409)
+		request("POST", review, "", map[string]int{"expected_version": 1}, 204)
+	}
+	token = ownerToken
+	rev := func() int {
+		t.Helper()
+		var rev int
+		if err := db.QueryRow(ctx, "select revision from projects where id=$1", project).Scan(&rev); err != nil {
+			t.Fatal(err)
+		}
+		return rev
+	}
+	nominate := func() string {
+		payload := request("POST", "/api/projects/"+project+"/participants", "", map[string]any{"expected": rev(), "member": helper, "final": true, "reason": "接任本期采购交付"}, 202)
+		var offer struct{ ID string }
+		if err := json.Unmarshal([]byte(payload), &offer); err != nil || offer.ID == "" {
+			t.Fatalf("handoff: %s", payload)
+		}
+		return "/api/projects/" + project + "/handoffs/" + offer.ID
+	}
+	handoff := nominate()
+	token = helperToken
+	request("POST", handoff, "", map[string]any{"expected": rev(), "action": "decline", "reason": "尚需核对依据"}, 204)
+	request("POST", "/api/projects/"+project+"/deliver", "", map[string]int{"expected": rev()}, 403)
+	token = ownerToken
+	handoff = nominate()
+	token = helperToken
+	request("POST", handoff, "", map[string]any{"expected": rev(), "action": "accept"}, 204)
+	token = ownerToken
+	request("POST", "/api/projects/"+project+"/deliver", "", map[string]int{"expected": rev()}, 403)
+	token = helperToken
+	request("POST", "/api/projects/"+project+"/deliver", "", map[string]int{"expected": rev()}, 201)
+	token = ownerToken
+	if body := request("GET", "/api/projects/"+project+"/candidates", "", nil, 200); !strings.Contains(body, `"deliveredTasks":1`) {
+		t.Fatalf("delivery missing from candidate history: %s", body)
+	}
 	var receiptCount int
 	if err := db.QueryRow(ctx, `select sum(jsonb_array_length(e.step_receipts))::int from delivery_source_evidence e
         join deliveries d on d.id=e.delivery_id where d.project_id=$1`, project).Scan(&receiptCount); err != nil || receiptCount != 3 {

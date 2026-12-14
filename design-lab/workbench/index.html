@@ -1,0 +1,49 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <meta name="theme-color" content="#f6f7f8" />
+    <script src="theme.js?v=6"></script>
+    <link rel="stylesheet" href="theme.css?v=6" />
+    <link rel="icon" href="assets/mark.svg" type="image/svg+xml" />
+    <title>团队工作台 · Agent Alliance</title>
+    <link rel="stylesheet" href="style.css?v=6" />
+    <link rel="stylesheet" href="workspace.css?v=6" />
+    <link rel="stylesheet" href="monitor.css?v=9" />
+    <link rel="stylesheet" href="analysis-view.css?v=9" />
+    <link rel="stylesheet" href="home.css?v=9" />
+    <link rel="stylesheet" href="chat-room.css?v=9" />
+  </head>
+  <body>
+    <svg
+      id="symbols"
+      xmlns="http://www.w3.org/2000/svg"
+      style="display: none"
+    ></svg
+    ><a class="skip" href="#content">跳至工作区</a>
+    <div class="shell">
+      <aside id="sidebar"></aside>
+      <div class="workspace">
+        <header id="top"></header>
+        <main id="content" tabindex="-1"></main>
+      </div>
+    </div>
+    <dialog id="dialog"><div id="dialogContent"></div></dialog>
+    <div id="toast" role="status"></div>
+    <script src="icons.js?v=2"></script>
+    <script src="home.js?v=9"></script>
+    <script src="app.js?v=9"></script>
+    <script src="sources.js?v=2"></script>
+    <script src="library.js?v=9"></script>
+    <script src="management.js?v=9"></script>
+    <script src="monitor.js?v=8"></script>
+    <script src="usage-analysis.js?v=6"></script>
+    <script src="analysis-view.js?v=8"></script>
+    <script src="sessions.js?v=9"></script>
+    <script>
+      window.addEventListener("hashchange", load);
+      load();
+    </script>
+  </body>
+</html>

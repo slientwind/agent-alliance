@@ -61,14 +61,14 @@ function DocumentTree({ folder, space, selected, collectionNames }: {
   </ul>;
 }
 
-export function KnowledgeLibrary({ space, commons, publication }: KnowledgeScope & { publication: string }) {
+export function KnowledgeLibrary({ space, commons, publication, initialQuery = "" }: KnowledgeScope & { initialQuery?: string; publication: string }) {
   const [collections, setCollections] = useState<Collection[]>([]);
   const [members, setMembers] = useState<Person[]>([]);
   const [gaps, setGaps] = useState<Gap[]>([]);
   const [conflicts, setConflicts] = useState<Conflict[]>([]);
   const [selected, setSelected] = useState("");
-  const [search, setSearch] = useState("");
-  const [q, setQuery] = useState("");
+  const [search, setSearch] = useState(initialQuery);
+  const [q, setQuery] = useState(initialQuery);
   const [status, setStatus] = useState("");
   const [primary, setPrimary] = useState<DocResponse>({ documents: [], next: "" });
   const [common, setCommon] = useState<DocResponse>({ documents: [], next: "" });

@@ -1,0 +1,159 @@
+"""Exercise the React workspace with real Go services and a local TLS text model."""
+import contextlib
+import http.cookiejar
+import http.server
+import json
+import os
+from pathlib import Path
+import secrets
+import socket
+import ssl
+import subprocess
+import tempfile
+import threading
+import time
+import urllib.request
+
+ROOT = Path(__file__).resolve().parents[1]
+HOST = "127.0.0.1"
+
+
+class Provider(http.server.BaseHTTPRequestHandler):
+    def do_POST(self):
+        if self.path != "/v1/chat/completions":
+            self.send_error(404)
+            return
+        request = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
+        message = "禾森包装含税报价 260 元，交付日期为周五。"
+        if "千件总价" in str(request["messages"]):
+            message = "禾森包装含税到厂价 260 元，千件总价 260000 元。"
+        body = json.dumps({
+            "id": "fixture", "model": "fixture",
+            "choices": [{"index": 0, "message": {"role": "assistant", "content": message},
+                         "finish_reason": "stop"}],
+            "usage": {"prompt_tokens": 60, "completion_tokens": 32, "total_tokens": 92},
+        }).encode()
+        self.send_response(200)
+        self.send_header("Content-Type", "application/json")
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+
+
+def free_port():
+    with socket.socket() as sock:
+        sock.bind((HOST, 0))
+        return sock.getsockname()[1]
+
+
+def wait_ready(url, process):
+    for _ in range(180):
+        if process.poll() is not None:
+            raise RuntimeError("Local service stopped during startup")
+        try:
+            with urllib.request.urlopen(url, timeout=2) as response:
+                if response.status == 200:
+                    return
+        except OSError:
+            time.sleep(0.25)
+    raise RuntimeError(f"Local service did not become ready at {url}")
+
+
+def bootstrap(api, env, endpoint):
+    client = urllib.request.build_opener(urllib.request.HTTPCookieProcessor(http.cookiejar.CookieJar()))
+
+    def post(path, **data):
+        req = urllib.request.Request(api + "/api/" + path, json.dumps(data).encode(),
+                                     {"Content-Type": "application/json", "Idempotency-Key": secrets.token_hex(16)})
+        with client.open(req, timeout=20) as response:
+            return json.loads(response.read() or b"{}")
+
+    post("initialize", name="林岚", enterprise="协作测试", email="lin@example.test",
+         token=env["BOOTSTRAP_TOKEN"], password=env["WORKBENCH_TEST_PASSWORD"])
+    model = post("resources", name="本地文本模型", endpoint=endpoint, model="fixture",
+                 estimate="0.2", key=secrets.token_hex(16))
+    for name in ("报价助手", "交期助手", "汇总助手"):
+        agent = post("agents", name=name, instructions="冬季包材供应商比价，请核对原文",
+                     resource=model["id"], resourceRevision=1)
+        base = "agents/" + agent["id"]
+        trial = post(base + "/validate", revision=1, input="核对报价", expected="禾森包装", authorizeOneCall=True)
+        if trial["status"] != "passed":
+            raise RuntimeError("Fixture model validation failed")
+        post(base + "/publish", revision=1)
+
+
+def stop(process):
+    if process.poll() is None:
+        process.terminate()
+        try:
+            process.wait(timeout=8)
+        except subprocess.TimeoutExpired:
+            process.kill()
+            process.wait()
+
+
+def main():
+    with tempfile.TemporaryDirectory() as tmp, contextlib.ExitStack() as stack:
+        folder = Path(tmp)
+        for name in ("api", "worker"):
+            subprocess.run(["go", "build", "-o", folder / name, "./cmd/" + name],
+                           cwd=ROOT / "backend", check=True)
+        crt, key = folder / "cert", folder / "key"
+        subprocess.run(["openssl", "req", "-x509", "-newkey", "rsa:2048", "-keyout", key,
+                        "-out", crt, "-nodes", "-days", "1", "-subj", "/CN=localhost",
+                        "-addext", "subjectAltName=DNS:localhost,IP:127.0.0.1"],
+                       check=True, stderr=subprocess.DEVNULL)
+        provider = stack.enter_context(http.server.ThreadingHTTPServer((HOST, 0), Provider))
+        tls = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+        tls.load_cert_chain(crt, key)
+        provider.socket = tls.wrap_socket(provider.socket, server_side=True)
+        threading.Thread(target=provider.serve_forever, daemon=True).start()
+        stack.callback(provider.shutdown)
+        model = f"localhost:{provider.server_port}"
+        password = secrets.token_hex(32)
+
+        def container(port, *args):
+            cid = subprocess.check_output(["docker", "run", "--rm", "-d", "-p", f"{HOST}::{port}", *args],
+                                          env=dict(os.environ, POSTGRES_PASSWORD=password), text=True).strip()
+            stack.callback(subprocess.run, ["docker", "stop", "-t", "1", cid], stdout=subprocess.DEVNULL)
+            return subprocess.check_output(["docker", "port", cid, str(port)], text=True).strip()
+
+        database = container(5432, "-e", "POSTGRES_PASSWORD", "pgvector/pgvector:pg16")
+        temporal = container(7233, "--entrypoint", "temporal", "temporalio/auto-setup:1.28.1",
+                             "server", "start-dev", "--ip", "0.0.0.0", "--headless")
+        api = f"{HOST}:{free_port()}"
+        # Only ephemeral test configuration reaches the API and Worker.
+        env = dict(PATH=os.environ["PATH"], HOME=os.environ["HOME"], COOKIE_SECURE="false",
+                   DATABASE_URL=f"postgres://postgres:{password}@{database}/postgres?sslmode=disable&jit=off",
+                   API_ADDR=api, TEMPORAL_ADDR=temporal, AGENT_ALLOWED_HOSTS=model,
+                   PROVIDER_CA_FILE=str(crt), BOOTSTRAP_TOKEN=secrets.token_hex(32),
+                   RESOURCE_KEY=secrets.token_hex(32), WORKBENCH_TEST_PASSWORD=secrets.token_hex(24))
+        api = "http://" + api
+
+        def start(command, cwd, settings):
+            process = subprocess.Popen(command, cwd=cwd, env=settings, stdout=subprocess.DEVNULL)
+            stack.callback(stop, process)
+            return process
+
+        wait_ready(api + "/api/instance", start([folder / "api"], folder, env))
+        bootstrap(api, env, "https://" + model + "/v1")
+        worker = start([folder / "worker"], folder, env)
+        port = free_port()
+        origin = f"http://{HOST}:{port}"
+        vite = """import {createServer} from "vite";
+        const server = await createServer({configFile:false,server:{
+          host:"127.0.0.1",port:Number(process.env.PORT),strictPort:true,proxy:{"/api":process.env.API}
+        }});
+        await server.listen();"""
+        web = start(["node", "--input-type=module", "-e", vite], ROOT / "frontend",
+                    dict(os.environ, PORT=str(port), API=api))
+        wait_ready(origin + "/api/instance", web)
+        if worker.poll() is not None:
+            raise RuntimeError("Worker stopped")
+        subprocess.run(["node", "tests/team-workbench.mjs"], cwd=ROOT / "frontend", check=True,
+                       env=dict(os.environ, SMOKE_ORIGIN=origin, WORKBENCH_TEST_DAG="1",
+                                WORKBENCH_TEST_WORKER="1", WORKBENCH_TEST_PASSWORD=env["WORKBENCH_TEST_PASSWORD"]))
+
+
+if __name__ == "__main__":
+    main()

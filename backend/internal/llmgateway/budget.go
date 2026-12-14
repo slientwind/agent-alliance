@@ -24,6 +24,7 @@ type Budget struct {
 }
 
 type Reservation struct {
+	RunID        string
 	OperationKey string
 	TeamID       string
 	MemberID     string
@@ -78,6 +79,11 @@ func (b Budget) Reserve(ctx context.Context, in Reservation) (bool, error) {
 		}
 		if err != nil {
 			return err
+		}
+		if in.RunID != "" {
+			if err := reserveWorkspaceTokens(ctx, tx, in); err != nil {
+				return err
+			}
 		}
 		if err := adjustBudgets(ctx, tx, c, hold, 0, true); err != nil {
 			return err
@@ -205,5 +211,35 @@ func recordBudgetThresholds(ctx context.Context, tx pgx.Tx, scope, id string, mo
 	_, err := tx.Exec(ctx, `insert into model_budget_alert_events(scope,scope_id,month_start,threshold,limit_micro_cny,used_micro_cny)
 	 select $1,$2,$3,t,$4::bigint,$5::bigint from (values(80),(100)) as thresholds(t)
 	 where t=80 or $5::bigint>=$4::bigint on conflict do nothing`, scope, id, month, limit, used)
+	return err
+}
+
+// The gateway charge is also the token reservation. Settlement and release
+// change the same row, so duplicate callbacks cannot consume the hold twice.
+func reserveWorkspaceTokens(ctx context.Context, tx pgx.Tx, in Reservation) error {
+	var id string
+	var limit *int64
+	err := tx.QueryRow(ctx, `select s.id,s.monthly_tokens from runs r join projects p on p.id=r.project_id
+ join spaces s on s.id=p.space_id and s.kind='team' where r.id=$1 for no key update of s`, in.RunID).Scan(&id, &limit)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	if in.Estimate.PromptTokens > math.MaxInt64-in.Estimate.CompletionTokens {
+		return ErrBudgetExceeded
+	}
+	estimate := in.Estimate.PromptTokens + in.Estimate.CompletionTokens
+	if limit != nil {
+		var exceeds bool
+		if err = tx.QueryRow(ctx, `select coalesce((select spent+held from workspace_month_tokens where workspace_id=$1),0)+$2::numeric>$3::numeric`, id, estimate, *limit).Scan(&exceeds); err != nil {
+			return err
+		}
+		if exceeds {
+			return ErrBudgetExceeded
+		}
+	}
+	_, err = tx.Exec(ctx, `update model_gateway_charges set workspace_id=$2,token_hold=$3 where operation_key=$1`, in.OperationKey, id, estimate)
 	return err
 }

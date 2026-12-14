@@ -103,4 +103,39 @@ func TestMonthlyBudgetReservationsAndSettlement(t *testing.T) {
 	if err := tx.QueryRow(ctx, `select count(*) from model_budget_alert_events where scope='member' and scope_id=$1`, member).Scan(&count); err != nil || count != 2 {
 		t.Fatalf("expected one event per threshold, count=%d err=%v", count, err)
 	}
+	project, run := uuid.NewString(), uuid.NewString()
+	exec("update spaces set primary_model=$1,monthly_tokens=20 where team_id=$2", model, team)
+	exec("insert into projects(id,owner,final_reviewer,team_id,title,plan_version) values($1,$2,$2,$3,'Token cap',1)", project, member, team)
+	exec("insert into plans(project_id,version,brief) values($1,1,'Test')", project)
+	exec("insert into runs(id,project_id,plan_version,actor,charge_team,request_key,request_hash,max_calls) values($1,$2,1,$3,$4,$5,'a',1)", run, project, member, team, run)
+	exec("update spaces set primary_model=null,monthly_tokens=10 where team_id=$1", team)
+	var pinned bool
+	if err := tx.QueryRow(ctx, "select primary_model=$2 and monthly_tokens=20 from workspace_run_routes where run_id=$1", run, model).Scan(&pinned); err != nil || !pinned {
+		t.Fatalf("route snapshot changed: %v", err)
+	}
+	charge := Reservation{RunID: run, OperationKey: key + "team", TeamID: team, MemberID: member, PriceID: price, Tier: Default, Estimate: Usage{PromptTokens: 8, CompletionTokens: 2}}
+	if fresh, err := b.Reserve(ctx, charge); err != nil || !fresh {
+		t.Fatalf("team reservation: %v", err)
+	}
+	extra := charge
+	extra.OperationKey += "next"
+	if _, err := b.Reserve(ctx, extra); !errors.Is(err, ErrBudgetExceeded) {
+		t.Fatalf("hold ignored: %v", err)
+	}
+	for range 2 {
+		if _, err := b.Settle(ctx, charge.OperationKey, Usage{PromptTokens: 3, CachedTokens: 1}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	extra.Estimate = Usage{PromptTokens: 7}
+	if fresh, err := b.Reserve(ctx, extra); err != nil || !fresh {
+		t.Fatalf("did not free unused tokens: %v", err)
+	}
+	if err := b.Release(ctx, extra.OperationKey); err != nil {
+		t.Fatal(err)
+	}
+	var correct bool
+	if err := tx.QueryRow(ctx, "select spent=3 and held=0 from workspace_month_tokens join spaces s on s.id=workspace_id where s.team_id=$1", team).Scan(&correct); err != nil || !correct {
+		t.Fatalf("settlement mismatch: %v", err)
+	}
 }

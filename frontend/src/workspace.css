@@ -548,3 +548,30 @@
 .task-directory li button:hover { background: var(--bg-rail); }
 .task-directory small { grid-column: 1 / -1; }
 .task-directory strong { overflow-wrap: anywhere; }
+
+.coordination { background:var(--surface); overflow-wrap:anywhere; }
+.coordination .board-heading {display:flex;align-items:center;gap:1rem}
+.coordination .coord-progress {font-variant-numeric:tabular-nums;white-space:nowrap}
+.coord-nav {display:flex;flex-wrap:wrap;gap:.35rem;border-bottom:1px solid var(--line);margin:.8rem 0;padding-bottom:.65rem}
+.coord-nav button {display:inline-flex;align-items:center;gap:.35rem}
+.coord-nav button[aria-pressed=true], .coord-map button[aria-pressed=true] {border-color:var(--ink);background:var(--bg-rail);color:var(--ink)}
+.coord-grid {display:grid;grid-template-columns:minmax(9rem, .85fr) minmax(0,1.35fr);gap:.8rem;align-items:start}
+.coord-map {display:grid;gap:.45rem;padding:.6rem;background:var(--bg-rail);border-radius:.7rem}
+.coord-map button {display:grid;gap:.22rem;text-align:left;background:var(--surface);white-space:normal}
+.coord-map button span,.coord-map small,.coord-detail dt,.coordination small {font-size:.78rem;color:var(--secondary)}
+.coord-detail {padding:.3rem .5rem;min-width:0}
+.coord-detail dl {display:grid;grid-template-columns:max-content minmax(0,1fr);gap:.35rem .85rem;font-size:.86rem}
+.coord-detail dd {margin:0}
+.coord-detail details,.coord-question,.coord-questions {margin-top:.65rem;border-top:1px solid var(--line);padding-top:.5rem}
+.coord-result {display:flex;align-items:center;gap:.6rem;flex-wrap:wrap;border-block-end:1px solid var(--line);padding:.55rem 0}
+.coord-result span {font-size:.8rem;color:var(--secondary)}
+.coordination form {display:grid;gap:.5rem;margin-top:.65rem;align-items:start}
+.coordination form button {justify-self:start}
+.coordination :is(input,textarea,select) {width:100%;min-width:0;box-sizing:border-box}
+@media(max-width:680px){.coord-grid{grid-template-columns:1fr}.coordination button,.coordination summary{min-height:42px}.coordination .board-heading{flex-wrap:wrap}}
+
+.coord-level {display:grid;gap:.4rem;min-width:0}
+.coord-level + .coord-level {border-top:1px solid var(--border);padding-top:.55rem}
+.coord-level > small {font-weight:600}
+
+.coordination .coord-next {justify-self:start;margin:0 0 .55rem;font-weight:600}

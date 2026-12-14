@@ -42,7 +42,7 @@ type scheduledStep struct {
 
 // A signal is a hint to re-read committed state in the Activity. Retain the
 // hint while an Activity is in flight so its eventual Wait cannot miss it.
-func scheduleIndependentSteps(ctx workflow.Context, run string, nodes []Node, lookupTurns, localActions bool) error {
+func scheduleIndependentSteps(ctx workflow.Context, run string, nodes []Node, lookupTurns, localActions bool, limit int) error {
 	if len(nodes) == 0 {
 		return errors.New("run has no executable steps")
 	}
@@ -53,19 +53,37 @@ func scheduleIndependentSteps(ctx workflow.Context, run string, nodes []Node, lo
 	steps := make([]scheduledStep, len(nodes))
 	control := workflow.GetSignalChannel(ctx, "control")
 	var wake, globalWake, finished int
+	var ready []int
 	var stopping bool
 	var terminalErr error
 	for finished < len(nodes) {
 		if !stopping {
+			active := 0
 			for i, node := range nodes {
 				step := &steps[i]
 				latestWake := max(globalWake, step.lastWake)
-				if step.finished || step.future != nil || (step.waiting && step.seenWake >= latestWake) {
+				if step.future != nil {
+					active++
+					continue
+				}
+				if step.finished || (step.waiting && step.seenWake >= latestWake) {
 					continue
 				}
 				if !dependenciesFinished(node, byOrdinal, steps) {
 					continue
 				}
+				if !slices.Contains(ready, i) {
+					ready = append(ready, i)
+				}
+			}
+			// FIFO among newly eligible nodes. A parked branch releases its
+			// slot and joins the tail when its own wake arrives.
+			for len(ready) > 0 && (limit == 0 || active < limit) {
+				i := ready[0]
+				ready = ready[1:]
+				node, step := nodes[i], &steps[i]
+				active++
+				latestWake := max(globalWake, step.lastWake)
 				step.waiting, step.localCalls, step.legacyCheck = false, 0, false
 				step.seenWake = latestWake
 				step.future = startDAGStep(ctx, run, node, lookupTurns, localActions)

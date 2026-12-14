@@ -275,21 +275,24 @@ try {
     await search.waitFor({ state: "detached" });
     assert.equal(await searchButton.evaluate(button => button === document.activeElement), true);
     if (width === 390) {
-      await page.getByRole("button", { name: "展开侧栏" }).click();
-      await page.getByRole("button", { name: "折叠侧栏" }).waitFor();
+      await page.getByRole("button", { name: "打开导航" }).click();
+      await page.getByRole("button", { name: "关闭导航" }).waitFor();
       await checkWidth();
-      await page.getByRole("button", { name: "折叠侧栏" }).click();
+      await page.getByRole("button", { name: "关闭导航" }).click();
     }
     await page.getByRole("button", { name: "切换深色主题" }).click();
     assert.equal(await page.locator("html").getAttribute("data-theme"), "dark");
-    await page.getByRole("button", { name: "Agent 广场", exact: true }).click();
+    if (width === 390) await page.getByRole("button", { name: "打开导航" }).click();
+    await page.getByRole("button", { name: "Agent 目录", exact: true }).click();
     await page.waitForURL("**/agents");
-    await page.getByRole("heading", { name: "Agent 广场" }).waitFor();
+    await page.getByRole("heading", { name: "Agent 目录" }).waitFor();
     assert.equal(await page.locator("dialog[open]").count(), 0);
     await checkWidth();
-    await page.getByRole("button", { name: "待办与审核", exact: true }).click();
+    if (width === 390) await page.getByRole("button", { name: "打开导航" }).click();
+    await page.getByRole("button", { name: "我的待办", exact: true }).click();
     await page.waitForURL("**/inbox");
-    await page.getByRole("heading", { name: "待办与审核" }).waitFor();
+    await page.getByRole("heading", { name: "我的待办" }).waitFor();
+    if (width === 390) await page.getByRole("button", { name: "打开导航" }).click();
     await page.getByRole("button", { name: "后台与定时", exact: true }).click();
     await page.waitForURL("**/automations");
     await page.getByRole("button", { name: "新建定时委托" }).click();
@@ -313,6 +316,7 @@ try {
     await page.getByRole("button", { name: "删除计划" }).click();
     await page.getByRole("heading", { name: "月度事项" }).waitFor({ state: "hidden" });
     await checkWidth();
+    if (width === 390) await page.getByRole("button", { name: "打开导航" }).click();
     await page.getByRole("button", { name: "企业管理", exact: true }).click();
     await page.waitForURL("**/admin");
     assert.equal(await page.locator("dialog[open]").count(), 0);

@@ -88,7 +88,7 @@ export function SourceReceipt({
     });
   }
   return (
-    <section className="card">
+    <section tabIndex={-1} id={`receipt-${run.id}-${step}-${request.receiptRevision ?? run.controlRevision}`} className="card">
       <h2>{lookup ? "补充引用原件" : "补充核算原件"}{request.receiptRevision ? " · 步骤 " + step : ""}</h2>
       <p>{request.reason}</p>
       {request.question && <p>步骤 {request.originStep} 提出的问题：{request.question}</p>}

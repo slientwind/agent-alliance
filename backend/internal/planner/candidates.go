@@ -26,6 +26,7 @@ type Candidate struct {
 	TeamName       string     `json:"teamName"`
 	SourceName     string     `json:"sourceName"`
 	LastVerified   *time.Time `json:"lastVerified"`
+	DeliveredTasks int        `json:"deliveredTasks"`
 	TrialCount     int        `json:"trialCount"`
 	MedianSeconds  *float64   `json:"medianSeconds"`
 	Configured     bool       `json:"configured"`
@@ -58,7 +59,7 @@ func candidates(ctx context.Context, q candidateQuery, actor, project, request, 
  from spend s where exists(select from team_members tm where tm.team_id=s.team_id and tm.member_id=$1) or exists(select from effective_project_agent_grants g join agents a on a.id=g.agent_id where g.project_id=$2 and a.team_id=s.team_id) group by s.team_id)
  select a.team_id=(select p.team_id from projects p where p.id=$2) and tm.member_id is not null,
  coalesce(v.resource_id::text,''),case when tm.member_id is not null and v.tool->>'operation'='aggregate' then aggregate_scope(v.tool) end,
- tm_name.name,bind.source_name,coalesce(v.rpc_endpoint,''),obs.last_verified,obs.trials,obs.seconds,a.id,v.name,case when tm.member_id is not null then v.instructions else g.description end,v.revision,coalesce(v.tool->>'operation',case when v.card is not null then 'external-text' when mr.operation in ('png','vision','image-edit') then mr.operation else 'model-text' end),
+ tm_name.name,bind.source_name,coalesce(v.rpc_endpoint,''),obs.last_verified,obs.trials,obs.seconds,history.delivered,a.id,v.name,case when tm.member_id is not null then v.instructions else g.description end,v.revision,coalesce(v.tool->>'operation',case when v.card is not null then 'external-text' when mr.operation in ('png','vision','image-edit') then mr.operation else 'model-text' end),
  a.published_revision is not null,project_agent_admissible($2,a.id,v.revision,$1),price.amount::text,agent_next_review(a.id,v.revision),
  array(select c.name from check_outcomes c where(c.agent_id,c.revision)=(a.id,v.revision) and c.passed and tm.member_id is not null order by c.ordinal),
  budget_amount_short(pb.used,coalesce(price.amount,0),price.amount is null,pb.limit_cny),
@@ -77,9 +78,17 @@ func candidates(ctx context.Context, q candidateQuery, actor, project, request, 
  from validations e where(e.agent_id,e.revision)=(a.id,v.revision) and e.status='passed' and e.ended_at is not null
  and not exists(select from validation_withdrawals w where w.trial_id=e.id)
  and (not exists(select from agent_checks c where(c.agent_id,c.revision)=(a.id,v.revision)) or exists(select from check_outcomes c where c.evidence_id=e.id and c.passed))) obs
+ cross join lateral(select count(distinct ar.project_id) delivered from delivery_items di
+    join artifacts ar on ar.id=di.artifact_id join projects prev on prev.id=ar.project_id
+    join project_members visible on (visible.project_id,visible.member_id)=(prev.id,$1)
+    join effective_run_nodes n on (n.run_id,n.ordinal)=(artifact_execution_run(ar.id,di.version),ar.ordinal)
+    where (n.agent_id,n.agent_revision)=(v.agent_id,v.revision)
+      and prev.space_id=(select space_id from projects where id=$2) and distribution_readable(ar.id,di.version,$1)) history
  cross join lateral(select case when v.tool is not null then 0 else mr.estimate_cny end as amount) price
  left join budgets tb on tb.team_id=a.team_id left join payer on payer.team_id=a.team_id
- where pm.project_id=$2 and pm.member_id=$1 and (tm.member_id is not null or g.id is not null) and not a.removed order by case when $3='cost' then price.amount end nulls last,case when $3='time' then obs.seconds end nulls last,v.name,a.id`, actor, project, priority)
+ where pm.project_id=$2 and pm.member_id=$1 and (tm.member_id is not null or g.id is not null) and not a.removed order by case when $3='cost' then price.amount end nulls last,case when $3='time' then obs.seconds end nulls last,
+ case when $3='' then history.delivered end desc nulls last,
+ case when $3='' then obs.seconds end nulls last,case when $3='' then price.amount end nulls last,v.name,a.id`, actor, project, priority)
 	if err != nil {
 		return nil, err
 	}
@@ -95,7 +104,7 @@ func candidates(ctx context.Context, q candidateQuery, actor, project, request, 
 	for rows.Next() {
 		var c Candidate
 		var endpoint string
-		if err := rows.Scan(&c.ProjectTeam, &c.Resource, &c.Aggregation, &c.TeamName, &c.SourceName, &endpoint, &c.LastVerified, &c.TrialCount, &c.MedianSeconds, &c.ID, &c.Name, &c.Ability, &c.Revision, &c.Operation, &c.Published, &c.Admissible, &c.Estimate, &c.ReviewDue, &c.VerifiedChecks, &c.ProjectShort, &c.TeamShort, &c.ResourceShort); err != nil {
+		if err := rows.Scan(&c.ProjectTeam, &c.Resource, &c.Aggregation, &c.TeamName, &c.SourceName, &endpoint, &c.LastVerified, &c.TrialCount, &c.MedianSeconds, &c.DeliveredTasks, &c.ID, &c.Name, &c.Ability, &c.Revision, &c.Operation, &c.Published, &c.Admissible, &c.Estimate, &c.ReviewDue, &c.VerifiedChecks, &c.ProjectShort, &c.TeamShort, &c.ResourceShort); err != nil {
 			return nil, err
 		}
 		scanned = append(scanned, candidateEndpoint{c, endpoint})

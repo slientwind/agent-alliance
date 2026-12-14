@@ -13,9 +13,12 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
+	"net"
 	"net/http"
+	"net/http/httptrace"
 	"net/url"
 	"strings"
+	"sync/atomic"
 )
 
 type Vault struct {
@@ -140,6 +143,7 @@ type Reply struct {
 }
 
 type Model struct {
+	RetryConnection   bool
 	SkillRefs         []skills.Ref
 	ProjectGrant      string
 	OutputOperation   string
@@ -232,6 +236,8 @@ func (m Model) EncodeChatRequest(messages []Message, stream bool) ([]byte, error
 	return json.Marshal(request)
 }
 
+var ErrModelNotConnected = errors.New("模型连接未建立，未发送请求")
+
 func (m Model) requestText(ctx context.Context, messages []Message, stream bool) (*http.Response, error) {
 	body, err := m.EncodeChatRequest(messages, stream)
 	if err != nil {
@@ -247,9 +253,27 @@ func (m Model) requestText(ctx context.Context, messages []Message, stream bool)
 	if err != nil {
 		return nil, err
 	}
-	resp, err := client.Do(req)
-	if err != nil {
-		return nil, errors.New("模型请求结果待核对")
+	var resp *http.Response
+	for attempt := 0; ; attempt++ {
+		var connected atomic.Bool
+		trace := &httptrace.ClientTrace{GotConn: func(httptrace.GotConnInfo) { connected.Store(true) }}
+		resp, err = client.Do(req.WithContext(httptrace.WithClientTrace(ctx, trace)))
+		if err == nil {
+			break
+		}
+		var dial *net.OpError
+		if !m.RetryConnection || connected.Load() || ctx.Err() != nil || !errors.As(err, &dial) || dial.Op != "dial" {
+			return nil, errors.New("模型请求结果待核对")
+		}
+		// The TCP connection failed before any request bytes could be sent.
+		// Retry this connection once. An ambiguous response never enters here.
+		if attempt > 0 {
+			return nil, ErrModelNotConnected
+		}
+		req.Body, err = req.GetBody()
+		if err != nil {
+			return nil, err
+		}
 	}
 	if resp.StatusCode != 200 {
 		resp.Body.Close()

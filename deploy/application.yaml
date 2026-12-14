@@ -52,6 +52,7 @@ services:
     command: ["worker"]
     volumes: [objects:/data/objects, brand-templates:/data/templates, brand-socket:/run/alliance-brand:ro]
     environment:
+      DAG_MAX_PARALLEL_STEPS: ${DAG_MAX_PARALLEL_STEPS:-3}
       DATABASE_URL: postgres://alliance:${DB_PASSWORD}@database:5432/alliance?sslmode=disable
       RESOURCE_KEY: ${RESOURCE_KEY}
       RESOURCE_PREVIOUS_KEYS: ${RESOURCE_PREVIOUS_KEYS:-}

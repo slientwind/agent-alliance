@@ -151,7 +151,7 @@ export function DeliveryHistory({
   const revisable = project.artifacts.filter(a => project.deliveryRevisionTargets?.includes(a.id));
   const suffix = "?edition=" + selected.edition;
   return (
-    <>
+    <section tabIndex={-1} id="coordination-receipts" aria-label="交付回执">
       {project.deliveries.length > 1 && (
         <label>
           已确认的交付批次
@@ -235,7 +235,7 @@ export function DeliveryHistory({
             </form>
           </details>
         )}
-    </>
+    </section>
   );
 }
 type VersionChange = {

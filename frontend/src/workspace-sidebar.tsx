@@ -1,98 +1,242 @@
-import { BookOpenText, Bot, ChevronLeft, ChevronRight, Inbox, Users, Layers, ListTodo, Moon, Plus, Search, Shield, Sun, UserRound } from "lucide-react";
-import type { Summary } from "./client";
+import { useEffect, useRef, useState } from "react";
+import {
+  BookOpenText,
+  Bot,
+  Inbox,
+  Users,
+  Layers,
+  ListTodo,
+  Moon,
+  Search,
+  Shield,
+  Sun,
+  UserRound,
+  Menu,
+  X,
+  House,
+  Wrench,
+  NotebookTabs,
+  SlidersHorizontal,
+  PanelLeft,
+} from "lucide-react";
 import type { SpaceOption } from "./eval-preflight";
 import type { Theme } from "./theme";
 import type { WorkspacePage } from "./workspace-routes";
+import mark from "./assets/mark.svg";
 
-export function WorkspaceSidebar({
-  collapsed, toggleCollapse, onNew, onSearch, openPage, openProject,
-  page, current, projects, userName, admin, theme, toggleTheme,
-  spaces = [], space = "", selectSpace, spaceBusy,
-}: {
+type Props = {
   collapsed: boolean;
   toggleCollapse: () => void;
   onNew: () => void;
   onSearch: () => void;
   openPage: (page: WorkspacePage) => void;
-  openProject: (id: string) => void;
   page: WorkspacePage | "";
   current: string;
-  projects: Summary[];
   userName: string;
   admin: boolean;
   theme: Theme;
   toggleTheme: () => void;
-  spaces?: SpaceOption[];
-  space?: string;
-  selectSpace?: (id: string) => void;
-  spaceBusy?: boolean;
-}) {
-  const nav = [
-    { id: "tasks", text: "协作任务", Icon: Users },
-    { id: "library", text: "Agent 广场", Icon: Bot },
-    { id: "knowledge", text: "知识与数据", Icon: BookOpenText },
-    { id: "services", text: "后台与定时", Icon: ListTodo },
-    { id: "history", text: "待办与审核", Icon: Inbox },
-  ] as const;
-  const newLabel = spaces.find(item => item.id === space)?.kind === "team" ? "新建团队任务" : "新对话";
-  const toggleLabel = collapsed ? "展开侧栏" : "折叠侧栏";
+  spaces: SpaceOption[];
+  space: string;
+  selectSpace: (id: string) => void;
+  spaceBusy: boolean;
+  count: number;
+  title: string;
+};
+
+export function WorkspaceSidebar(props: Props) {
+  const {
+    collapsed,
+    toggleCollapse,
+    onNew,
+    onSearch,
+    openPage,
+    page,
+    current,
+    userName,
+    admin,
+    theme,
+    toggleTheme,
+    spaces,
+    space,
+    selectSpace,
+    spaceBusy,
+    count,
+    title,
+  } = props;
+  const active = spaces.find((item) => item.id === space);
+  const team = active?.kind === "team";
+  const [mobile, setMobile] = useState(() => window.matchMedia("(max-width:700px)").matches);
+  const drawer = useRef<HTMLDialogElement>(null);
+  const close = () => drawer.current?.close();
+  const toggle = () =>
+    window.matchMedia("(max-width:700px)").matches ? drawer.current?.showModal() : toggleCollapse();
+  useEffect(() => {
+    const width = window.matchMedia("(max-width:700px)");
+    const resize = () => {
+      close();
+      setMobile(width.matches);
+    };
+    width.addEventListener("change", resize);
+    return () => width.removeEventListener("change", resize);
+  }, []);
   const themeLabel = theme === "dark" ? "切换浅色主题" : "切换深色主题";
-  return (
+  const groups = [
+    [
+      "工作空间",
+      [
+        ["", team ? "团队工作台" : "个人工作台", House],
+        ["tasks", "协作对话", Users],
+        ["history", "我的待办", Inbox],
+      ],
+    ],
+    [
+      team ? "团队资源" : "可用资源",
+      [
+        ["library", "Agent 目录", Bot],
+        ["tools", "工具目录", Wrench],
+        ["skills", "Skill 目录", NotebookTabs],
+        ["knowledge", "知识与资料", BookOpenText],
+      ],
+    ],
+    [
+      "空间设置",
+      [
+        ["team", "团队管理", SlidersHorizontal],
+        ["services", "后台与定时", ListTodo],
+        ["admin", "企业管理", Shield],
+      ],
+    ],
+  ] as const;
+  const rail = (
     <aside className="workspace-rail" aria-label="工作区导航">
       <div className="rail-brand">
-        <strong className="rail-label">Alliance</strong>
-        <button type="button" className="rail-icon" onClick={toggleCollapse} title={toggleLabel} aria-label={toggleLabel} aria-expanded={!collapsed} aria-keyshortcuts="Meta+\\ Control+\\">
-          {collapsed ? <ChevronRight /> : <ChevronLeft />}
+        <img alt="" width="28" src={mark} />
+        <strong className="rail-label">Agent Alliance</strong>
+        <button type="button" className="rail-icon wb-mobile" onClick={close} aria-label="关闭导航">
+          <X />
         </button>
       </div>
-      {spaces.length > 0 && (collapsed ? (
-        <button type="button" className="rail-entry" aria-label="选择工作空间" onClick={toggleCollapse} title="选择工作空间"><Layers /></button>
-      ) : (
+      {spaces.length > 0 && (
         <div className="rail-space">
-          <label><Layers size={16} aria-hidden="true" /><select aria-label="当前空间" value={space} disabled={spaceBusy}
-            onChange={event => selectSpace?.(event.target.value)}>
-            {spaces.map(item => <option key={item.id} value={item.id}>{item.kind === "personal" ? "个人空间" : item.name}</option>)}
-          </select></label>
-          <small>已继承全企公共底座</small>
+          <label>
+            <Layers size={17} aria-hidden="true" />
+            <select
+              aria-label="当前空间"
+              value={space}
+              disabled={spaceBusy}
+              onChange={(event) => {
+                selectSpace(event.target.value);
+                close();
+              }}
+            >
+              {spaces.map((item) => (
+                <option key={item.id} value={item.id}>
+                  {item.kind === "personal" ? "个人空间" : item.name}
+                </option>
+              ))}
+            </select>
+          </label>
         </div>
-      ))}
+      )}
       <nav aria-label="工作区" className="rail-navigation">
-        <button type="button" className="rail-entry rail-new" onClick={onNew} title={newLabel} aria-label={newLabel} aria-keyshortcuts="Meta+N Control+N">
-          <Plus /><span className="rail-label">{newLabel}</span>
-        </button>
-        <button type="button" className="rail-entry" onClick={onSearch} title="搜索对话和操作" aria-label="搜索对话和操作" aria-haspopup="dialog" aria-keyshortcuts="Meta+K Control+K">
-          <Search /><span className="rail-label">搜索对话</span>
-        </button>
-        {nav.map(({ id, text, Icon }) => (
-          <button key={id} type="button" className="rail-entry" aria-current={page === id ? "page" : undefined} title={text} aria-label={text} onClick={() => openPage(id)}>
-            <Icon /><span className="rail-label">{text}</span>
-          </button>
+        {groups.map(([group, entries]) => (
+          <div key={group}>
+            <small className="rail-label">{group}</small>
+            {entries.map(([id, text, Icon]) =>
+              (id === "admin" && !admin) || (id === "team" && !team) ? null : (
+                <button
+                  key={id}
+                  type="button"
+                  className="rail-entry"
+                  aria-current={
+                    (id === "tasks" && !page && current) || (page === id && (id || !current)) ? "page" : undefined
+                  }
+                  title={text}
+                  aria-label={text}
+                  onClick={() => {
+                    close();
+                    if (id) openPage(id);
+                    else onNew();
+                  }}
+                >
+                  <Icon />
+                  <span className="rail-label">{text}</span>
+                  {id === "history" && count > 0 && <small className="rail-label">{count}</small>}
+                </button>
+              ),
+            )}
+          </div>
         ))}
       </nav>
-      {projects.length > 0 && (
-        <nav className="rail-projects" aria-label="最近对话">
-          <p>最近对话</p>
-          {projects.slice(0, 15).map((project) => (
-            <button key={project.id} type="button" className="rail-entry" aria-current={!page && current === project.id ? "page" : undefined}
-              onClick={() => openProject(project.id)} title={project.title}>
-              <span>{project.title}</span>
-            </button>
-          ))}
-        </nav>
-      )}
       <div className="rail-footer">
-        {admin && (
-          <button type="button" className="rail-entry" title="企业管理" aria-label="企业管理" onClick={() => openPage("admin")}>
-            <Shield /><span className="rail-label">企业管理</span>
-          </button>
-        )}
-        <button type="button" className="rail-entry" onClick={toggleTheme} title={themeLabel} aria-label={themeLabel}>
-          {theme === "dark" ? <Sun /> : <Moon />}<span className="rail-label">{themeLabel}</span>
-        </button>
-        <button type="button" className="rail-entry" title="我的工作区" aria-label="我的工作区" onClick={() => openPage("account")}>
-          <UserRound /><span className="rail-label">{userName}</span>
+        <button
+          type="button"
+          className="rail-entry"
+          title="我的工作区"
+          aria-label="我的工作区"
+          onClick={() => {
+            close();
+            openPage("account");
+          }}
+        >
+          <UserRound />
+          <span className="rail-label">{userName}</span>
         </button>
       </div>
     </aside>
+  );
+  return (
+    <>
+      {!mobile ? (
+        <div className="wb-desktop">{rail}</div>
+      ) : (
+        <dialog ref={drawer} className="wb-drawer" aria-label="工作区菜单">
+          {rail}
+        </dialog>
+      )}
+      <div className="wb-top">
+        <a
+          className="wb-skip"
+          href="#main-work"
+          onClick={(event) => {
+            event.preventDefault();
+            document.getElementById("main-work")?.focus();
+          }}
+        >
+          跳至工作区
+        </a>
+        <button type="button" className="rail-icon wb-mobile" aria-label="打开导航" onClick={toggle}>
+          <Menu />
+        </button>
+        <button
+          type="button"
+          className="rail-icon wb-desktop"
+          aria-label={collapsed ? "展开侧栏" : "折叠侧栏"}
+          onClick={toggle}
+        >
+          <PanelLeft />
+        </button>
+        <span>{team ? active.name : "个人空间"}</span>
+        <b>{title}</b>
+        <button
+          type="button"
+          className="wb-search"
+          onClick={onSearch}
+          aria-label="搜索对话和操作"
+          aria-keyshortcuts="Meta+K Control+K"
+        >
+          <Search />
+          <span>搜索工作区　⌘ K</span>
+        </button>
+        <button type="button" onClick={() => openPage("history")} aria-label={`待办 ${count} 项`}>
+          <Inbox />
+          {count}
+        </button>
+        <button type="button" aria-label={themeLabel} title={themeLabel} onClick={toggleTheme}>
+          {theme === "dark" ? <Sun /> : <Moon />}
+        </button>
+      </div>
+    </>
   );
 }

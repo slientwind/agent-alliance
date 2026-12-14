@@ -195,6 +195,7 @@ export type FeedbackItem = {
   }[];
 };
 export type SourceReceiptRequest = {
+  canSubmit?: boolean;
   step: number;
   reason: string;
   kind?: "calculation" | "lookup";
@@ -242,6 +243,7 @@ export type BusinessProvenance = {
 };
 
 export type Artifact = {
+  runId?: string;
   knowledgeCitations?: KnowledgeCitation[];
   businessProvenance?: BusinessProvenance[];
   canPromote?: boolean;
@@ -448,7 +450,11 @@ export type RuleBranchStep = {
 };
 
 export type Project = Summary & {
+  canReviewContent?: boolean;
   collaboration?: boolean;
+  handledSteps?: {anchor:string; actor:string; at:string; reason:string}[];
+  stepCoordinators?: {assigned?: boolean; step: number; member: string; due: string | null}[];
+  stepQuestions?: {id: string; planVersion: number; step: number; asker: string; askedBy: string; replyRead:boolean; assignee: string; name: string; question: string; due: string | null; asked: string; answer: string | null; answeredBy: string | null; answered: string | null}[];
   workflowTemplate?: WorkflowTemplate | null;
   adoption?: { actor: string; at: string } | null;
   team: string;
@@ -634,8 +640,12 @@ export type Project = Summary & {
     lookupBatches?: { step: number; current: number; total: number; checking: boolean }[];
     draftAvailable?: boolean;
     canResolveToolChoice?: boolean;
+    dispatchAlternatives?: {step:number;agent:string;revision:number;name:string;estimate:string|null}[];
+    capacityWaits?: number[];
+    parallelism?: number | null;
     canConcludeFailure?: boolean;
     attempts: {
+      attempt?: number;
       callReview: CallReview | null;
       remote: Remote | null;
       step: number;
@@ -711,6 +721,7 @@ export const statusLabel: Record<string, string> = {
   review: "待审核",
   delivered: "已交付",
   submitted: "已提交",
+  not_dispatched: "连接失败，未发送",
   checking_model_reply: "正在核对模型回复",
   remote: "已取得任务编号",
   input_rejected: "汇总输入未通过检查",

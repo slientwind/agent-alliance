@@ -81,6 +81,7 @@ const (
 func SourceReceiptRequestsSQL(viewer string) string {
 	return `coalesce((select jsonb_agg(jsonb_strip_nulls(jsonb_build_object(
  'step',cr.ordinal,'reason',cr.reason,'kind',cr.kind,'receiptRevision',cr.request_revision,
+ 'canSubmit',task_receipt_allowed(r.id,cr.ordinal,` + viewer + `) and (cr.request_revision is not null or r.actor=` + viewer + `),
  'originStep',q.parent,'unavailable',case when not q.usable then true end,
  'question',case when q.usable and r.actor=` + viewer + ` and (r.app_id is null or r.delegated_by is not null) then q.question end
  )) order by cr.ordinal) from current_source_receipt_requests cr
@@ -144,8 +145,15 @@ func ApplySourceReceipt(ctx context.Context, tx pgx.Tx, run, actor, key string, 
 	var revision int
 	var project, state string
 	var version int
-	if err := tx.QueryRow(ctx, `select r.project_id,r.status,r.plan_version,r.control_revision from runs r join projects p on (p.id,p.plan_version)=(r.project_id,r.plan_version) where r.id=$1 and r.actor=$2 and p.owner=$2 and case when $3='lookup' then r.await_lookup_receipt else r.await_calculation_receipt end and exists(select from project_members pm where pm.project_id=p.id and pm.member_id=$2) for update of r,p`, run, actor, kind).Scan(&project, &state, &version, &revision); err != nil {
+	if err := tx.QueryRow(ctx, `select r.project_id,r.status,r.plan_version,r.control_revision from runs r join projects p on (p.id,p.plan_version)=(r.project_id,r.plan_version) where r.id=$1 and r.actor=p.owner and case when $3='lookup' then r.await_lookup_receipt else r.await_calculation_receipt end and exists(select from project_members pm where pm.project_id=p.id and pm.member_id=$2) for update of r,p`, run, actor, kind).Scan(&project, &state, &version, &revision); err != nil {
 		return 0, err
+	}
+	var eligible bool
+	if err := tx.QueryRow(ctx, `select task_receipt_allowed($1,$2,$3) and ($4::integer>0 or exists(select from runs where id=$1 and actor=$3))`, run, in.Step, actor, in.ReceiptRevision).Scan(&eligible); err != nil {
+		return 0, err
+	}
+	if !eligible {
+		return 0, web.Fail(403, "当前成员不能办理此步骤的补件")
 	}
 	var permitted bool
 	if err := tx.QueryRow(ctx, identity.RunGrantSQL, run).Scan(&permitted); err != nil {
@@ -283,7 +291,7 @@ func ApplySourceReceipt(ctx context.Context, tx pgx.Tx, run, actor, key string, 
 	if _, err = tx.Exec(ctx, "update runs set status='running',control_revision=$2 where id=$1", run, revision); err != nil {
 		return 0, err
 	}
-	if _, err = tx.Exec(ctx, "insert into controls(run_id,actor,request_key,signature,action,reason,revision) values($1,$2,$3,$4,$5,$6,$7)", run, actor, key, sign, action, note, revision); err != nil {
+	if _, err = tx.Exec(ctx, "insert into controls(run_id,actor,request_key,signature,action,reason,revision,task_anchor) values($1,$2,$3,$4,$5,$6,$7,$8)", run, actor, key, sign, action, note, revision, fmt.Sprintf("receipt-%s-%d-%d", run, in.Step, in.Expected)); err != nil {
 		return 0, err
 	}
 	if err = TouchRun(ctx, tx, run, project, "running"); err != nil {
@@ -313,8 +321,8 @@ func applyStepSourceReceipt(ctx context.Context, tx pgx.Tx, run, project, actor,
 	if _, err := tx.Exec(ctx, "delete from lookup_index_waits where run_id=$1 and ordinal=$2 and step_wait_revision is not null", run, in.Step); err != nil {
 		return err
 	}
-	if _, err := tx.Exec(ctx, `insert into controls(run_id,actor,request_key,signature,action,reason,revision,wake_ordinal)
-        values($1,$2,$3,$4,$5,$6,$7,$8)`, run, actor, key, sign, action, note, revision, in.Step); err != nil {
+	if _, err := tx.Exec(ctx, `insert into controls(run_id,actor,request_key,signature,action,reason,revision,wake_ordinal,task_anchor)
+        values($1,$2,$3,$4,$5,$6,$7,$8,$9)`, run, actor, key, sign, action, note, revision, in.Step, fmt.Sprintf("receipt-%s-%d-%d", run, in.Step, in.ReceiptRevision)); err != nil {
 		return err
 	}
 	if err := TouchRun(ctx, tx, run, project, "running"); err != nil {

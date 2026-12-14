@@ -201,6 +201,9 @@ func imProjectReply(ctx context.Context, tx pgx.Tx, actor, project, kind string)
 	}
 	for _, todo := range todos {
 		switch todo.Kind {
+		case "question", "reply", "dispatch", "receipt", "handoff":
+			label, _ := taskLocation(todo)
+			lines = append(lines, label+" · "+todo.Name)
 		case "distribution":
 			lines = append(lines, "交付分发待核对")
 		case "mutation":

@@ -58,6 +58,14 @@ func cardPayload(title string, elements []cardElement) (string, error) {
 
 func taskLocation(task projects.ReviewTodo) (label, anchor string) {
 	switch task.Kind {
+	case "reply":
+		return "查看同事答复", "question-" + task.Subject
+	case "question":
+		return "查看步骤询问", "question-" + task.Subject
+	case "handoff":
+		return "处理终审交接", "handoff-" + task.Subject
+	case "receipt", "dispatch":
+		return "处理步骤待办", fmt.Sprintf("%s-%s-%d-%d", task.Kind, task.Subject, task.Step, task.Revision)
 	case "distribution":
 		return "核对资料撤权影响", "delivery-distribution"
 	case "mutation":

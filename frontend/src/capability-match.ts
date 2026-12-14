@@ -73,7 +73,7 @@ export function substantiveTerms(words: string[]) {
   return words.filter((word) => !formatTerms.has(word));
 }
 
-export function recommendedAgents(goal: string, agents: Agent[], teamIDs: string[]) {
+export function recommendedAgents(goal: string, agents: Agent[], teamIDs: string[], limit = 2) {
   const query = normalizeCapabilityText(goal);
   if (query.length < 4 || !agents.length || !teamIDs.length) return [];
   const match = capabilityMatcher(query);
@@ -89,5 +89,18 @@ export function recommendedAgents(goal: string, agents: Agent[], teamIDs: string
       return namesAgent || terms.length >= 2 ? [{ agent, terms, score }] : [];
     })
     .sort((a, b) => b.score - a.score)
-    .slice(0, 2);
+    .slice(0, limit);
+}
+
+// A relevance ranking does not define a dependency graph. Only infer a merge
+// when there is one identifiable summarizer among the shortlisted agents.
+export function suggestTeamPlan(goal: string, agents: Agent[], team: string) {
+  const candidates = recommendedAgents(goal,
+    agents.filter(a => a.publishedOperation === "text" && !a.publishedVision), [team], 3,
+  ).map(item => item.agent);
+  const collectors = candidates.filter(a => /汇总|综合分析|总结|synthesi[sz]|summari[sz]/i.test(a.publishedName || ""));
+  if (collectors.length === 1 && candidates.length === 3) {
+    return { agents: [...candidates.filter(a => a !== collectors[0]), collectors[0]], mode: "merge" as const };
+  }
+  return { agents: candidates, mode: "independent" as const };
 }

@@ -1,0 +1,39 @@
+/* Shared surfaces, type, controls, and data colors for the whole workbench. */
+:root {
+  color-scheme: light;
+  --bg: light-dark(#f6f7f8, #191b1d);
+  --paper: light-dark(#ffffff, #202325);
+  --sidebar: light-dark(#fafbfb, #1c1e20);
+  --subtle: light-dark(#f3f5f5, #26292c);
+  --hover: light-dark(#edf0ef, #2d3234);
+  --line: light-dark(#dce1df, #383e40);
+  --line-strong: light-dark(#a3aea8, #59635e);
+  --ink: light-dark(#202724, #f0f3f0);
+  --muted: light-dark(#57625e, #b0bab4);
+  --forest: light-dark(#386535, #acdf83);
+  --on-brand: light-dark(#ffffff, #192810);
+  --brand-hover: light-dark(#2e552c, #bce99a);
+  --soft: light-dark(#e7f0e3, #303d30);
+  --warning: light-dark(#85501d, #f1b678);
+  --warning-bg: light-dark(#fbefdf, #3b3028);
+  --danger: light-dark(#a34940, #ec968f);
+  --info: light-dark(#375c7a, #a4c9e4);
+  --info-bg: light-dark(#e6eff5, #283947);
+  --focus: light-dark(#397238, #b4e387);
+  --overlay: light-dark(#19272055, #050908aa);
+  --radius: 10px;
+  --chart-green: light-dark(#54873c, #a7df80);
+  --chart-orange: light-dark(#b56928, #ff995c);
+  --chart-blue: light-dark(#4774b5, #86a7f6);
+  --chart-purple: light-dark(#8263b3, #b69ee8);
+  --chart-teal: light-dark(#32877f, #65c6be);
+  --chart-pink: light-dark(#ac627f, #efabbd);
+  --chart-gray: light-dark(#73867e, #98aaa2);
+  --series-muted: light-dark(#d0dbcf, #363e39);
+  --heat-0: light-dark(#edf0f3, #2d3238);
+  --heat-1: light-dark(#d8e7f5, #2c4668);
+  --heat-2: light-dark(#99b9de, #476b98);
+  --heat-3: light-dark(#4c74a2, #86abe0);
+  --heat-4: light-dark(#2d537e, #bad7fa);
+}
+:root[data-theme="dark"] { color-scheme: dark; }

@@ -364,7 +364,7 @@ export function Feedback({
                 onChange={(e) => save({ kind: e.target.value })}
               >
                 <option value="suggestion">建议优化</option>
-                {p.canReview && <option value="change">要求修改</option>}
+                {(p.canReviewContent ?? p.canReview) && <option value="change">要求修改</option>}
                 <option value="issue">验收问题</option>
               </select>
             </label>

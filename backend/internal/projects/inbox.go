@@ -27,13 +27,47 @@ type ReviewTodo struct {
 func ReviewTodos(ctx context.Context, q interface {
 	Query(context.Context, string, ...any) (pgx.Rows, error)
 }, member, project string, limit *int) ([]ReviewTodo, error) {
+	return reviewTodosInSpace(ctx, q, member, project, "", limit)
+}
+
+func reviewTodosInSpace(ctx context.Context, q interface {
+	Query(context.Context, string, ...any) (pgx.Rows, error)
+}, member, project, space string, limit *int) ([]ReviewTodo, error) {
 	const query = `with visible as (
 		select p.id,p.title,p.revision,p.updated_at,p.stage from projects p join project_members m on m.project_id=p.id
-		where m.member_id=$1 and (nullif($2,'')::uuid is null or p.id=nullif($2,'')::uuid)
+		where m.member_id=$1 and ($4='' or p.space_id::text=$4) and (nullif($2,'')::uuid is null or p.id=nullif($2,'')::uuid)
     ), pending as (
         select a.project_id,a.ordinal,a.kind,a.name,a.subject,a.version,a.revision,a.position
         from visible p join review_actions a on p.id=a.project_id
         join projects current on current.id=p.id and current.stage in ('review','delivered') where $1=any(a.recipients)
+        union all
+        select q.project_id,q.ordinal,'question',q.question,q.id,q.plan_version,1,
+          case when q.due_at is null then '' when q.due_at<now() then '已逾期' else '截止 '||to_char(q.due_at at time zone 'UTC','YYYY-MM-DD HH24:MI UTC') end
+        from visible p join task_question_responsibility q on q.project_id=p.id
+        join projects cur on cur.id=p.id where q.plan_version=cur.plan_version and q.answer is null and
+        (q.responsible=$1 or (cur.owner=$1 and q.due_at<now()))
+        and p.stage not in ('delivered','adopted','cancelled','failed')
+        union all
+        select p.id,q.ordinal,'reply',q.question,q.id,q.plan_version,1,'已答复'
+        from visible p join task_step_questions q on q.project_id=p.id
+        where q.asked_by=$1 and q.answer is not null and q.reply_read_at is null
+        union all
+        select p.id,w.ordinal,'receipt',w.reason,r.id,r.plan_version,coalesce(w.request_revision,r.control_revision),
+          case when a.due_at<now() then '已逾期' when a.due_at is not null then '截止 '||to_char(a.due_at at time zone 'UTC','YYYY-MM-DD HH24:MI UTC') else '' end
+        from visible p join projects cur on cur.id=p.id join runs r on (r.project_id,r.plan_version)=(p.id,cur.plan_version)
+        join current_source_receipt_requests w on w.run_id=r.id
+        left join task_step_assignments a on (a.project_id,a.plan_version,a.ordinal)=(p.id,r.plan_version,w.ordinal)
+        where task_receipt_allowed(r.id,w.ordinal,$1) and case when w.request_revision is not null and r.service_id is null
+          and r.step_source_receipt then (task_step_responsible(p.id,r.plan_version,w.ordinal)=$1 or (cur.owner=$1 and a.due_at<now())) else r.actor=$1 end
+        and not exists(select from lookup_question_availability q where(q.run_id,q.target)=(r.id,w.ordinal) and not q.usable)
+        union all
+        select p.id,w.ordinal,'dispatch',w.note,r.id,r.plan_version,w.wait_revision,''
+        from visible p join projects cur on cur.id=p.id join runs r on (r.project_id,r.plan_version)=(p.id,cur.plan_version)
+        join current_step_dispatch_waits w on w.run_id=r.id where r.status='running' and cur.owner=$1
+        union all
+        select p.id,0,'handoff','回应最终确认权交接',h.id,0,p.revision,''
+        from visible p join reviewer_handoffs h on h.project_id=p.id where h.state='pending' and h.successor=$1
+        and p.stage not in ('delivered','adopted','failed','cancelled')
         union all
         select p.id,0,'distribution','交付分发受限',p.id,0,p.revision,'' from visible p
         where exists(select from distribution_cases c join projects current on current.id=c.project_id
@@ -67,14 +101,15 @@ func ReviewTodos(ctx context.Context, q interface {
 	select p.id,p.title,t.kind,t.name,t.subject,t.version,t.revision,t.ordinal,t.position,coalesce(c.artifact_id::text,'')
 	 from pending t join visible p on p.id=t.project_id left join artifact_comments c on t.kind='mention' and c.id=t.subject
 	order by p.updated_at desc,p.id,t.ordinal,t.kind,t.subject limit $3`
-	rows, err := q.Query(ctx, query, member, project, limit)
+	rows, err := q.Query(ctx, query, member, project, limit, space)
 	if err != nil {
 		return nil, err
 	}
 	return pgx.CollectRows(rows, pgx.RowToStructByPos[ReviewTodo])
 }
 func (s Server) reviewInbox(w http.ResponseWriter, r *http.Request, u identity.Member) error {
-	items, err := ReviewTodos(r.Context(), s.DB, u.ID, r.URL.Query().Get("project"), nil)
+	w.Header().Set("Cache-Control", "no-store")
+	items, err := reviewTodosInSpace(r.Context(), s.DB, u.ID, r.URL.Query().Get("project"), r.URL.Query().Get("space"), nil)
 	if err != nil {
 		return err
 	}

@@ -111,8 +111,16 @@ When choosing a self-hosted AI platform for an organization, here is how **Agent
 
 ## Interface Gallery
 
-> Designed for zero-friction adoption with a warm paper & deep forest-green **Light / Dark dual theme**, responsive desktop & mobile layouts, `⌘K` command palette, and real-time hot/cold SSE streaming.  
-> **Try the zero-install interactive UI right in your browser**: **[Open Interactive Live Demo](https://slientwind.github.io/agent-alliance/)** (source: [`docs/uiux/vnext-prototype.html`](docs/uiux/vnext-prototype.html)).
+The [team workspace prototype](design-lab/workbench/index.html#home) follows a shared goal through planning, parallel agent sessions, review and delivery. See the [local preview instructions](AGENTS.md) and [interaction guidelines](docs/21-vnext-uiux-spec.md).
+
+![Team workspace](docs/uiux/previews/workbench/home-light.jpg)
+
+[Dark theme](docs/uiux/previews/workbench/home-dark.jpg) · [Agent session](docs/uiux/previews/workbench/task-light.jpg) · [Team analytics](docs/uiux/previews/workbench/admin-dark.jpg)
+
+<details>
+<summary>Additional scenarios and earlier interface previews</summary>
+
+The [single-file demo](https://slientwind.github.io/agent-alliance/) and its [source](docs/uiux/vnext-prototype.html) cover personal spaces, enterprise controls and external writebacks.
 
 <table align="center">
   <tr>
@@ -188,6 +196,8 @@ When choosing a self-hosted AI platform for an organization, here is how **Agent
     </td>
   </tr>
 </table>
+
+</details>
 
 ---
 
@@ -282,7 +292,7 @@ Full living documentation is indexed in **[docs/README.md](docs/README.md)** (Ch
 | :--- | :--- |
 | **[Product Blueprint & IA](docs/18-vnext-product-ia.md)** | Six core pillars, three-tier space model, L0–L2 autonomy tiers, and information architecture |
 | **[Technical Architecture](docs/20-vnext-technical-architecture.md)** | Space isolation, Hybrid RAG, ERP/CRM semantic layer, L2 idempotent writeback, DLP, and Eval suites |
-| **[UI/UX Design Spec](docs/21-vnext-uiux-spec.md)** | Light/Dark Design Tokens, Lucide icon standards, and [offline interactive prototype](docs/uiux/vnext-prototype.html) |
+| **[UI/UX Design Spec](docs/21-vnext-uiux-spec.md)** | Shared light and dark themes, task sessions, resource catalogs and the [team workspace prototype](design-lab/workbench/index.html#home) |
 | **[Research Addendum](docs/19-vnext-research-addendum.md)** | Competitive analysis (Builders, Gateways, Spaces, RAG, Semantic Layers, DLP) & 10-scenario usability plan |
 | **[Code Review & Roadmap](docs/22-vnext-roadmap-todo.md)** | Full-stack engineering checklist across Phase 1–6 |
 | **[Browser E2E Test Plan (80 Cases)](docs/23-vnext-browser-test-plan.md)** | Centralized multi-role Playwright browser acceptance suite (`TC-001`–`TC-080`) |

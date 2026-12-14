@@ -15,6 +15,7 @@ export type ReviewTask = {
     | "distribution"
     | "tool"
     | "mutation"
+    | "receipt" | "dispatch" | "handoff" | "question" | "reply"
     | "mention"
     | "suggested"
     | "required"
@@ -28,7 +29,8 @@ export type ReviewTask = {
   position?: string;
   artifact?: string;
 };
-const actionLabels: Record<ReviewTask["kind"], string> = {
+export const actionLabels: Record<ReviewTask["kind"], string> = {
+  question: "跟进步骤询问", reply: "查看同事答复", receipt: "补交步骤原件", dispatch: "核对步骤执行条件", handoff: "回应终审交接",
   review: "审核成果",
   deliver: "最终确认交付",
   coverage: "核对交付清单",
@@ -42,6 +44,9 @@ const actionLabels: Record<ReviewTask["kind"], string> = {
   verification: "复核修改",
 };
 export function taskAnchor(t: ReviewTask) {
+  if (t.kind === "reply") return "question-" + t.subject;
+  if (t.kind === "question" || t.kind === "handoff") return t.kind + "-" + t.subject;
+  if (t.kind === "receipt" || t.kind === "dispatch") return [t.kind,t.subject,t.step,t.revision].join("-");
   if (t.kind === "distribution") return "delivery-distribution";
   if (t.kind === "tool") return "approval-" + t.subject;
   if (t.kind === "mutation") return "mutation-" + t.subject;
@@ -85,7 +90,7 @@ export function ConversationHistory({
       setError("");
       try {
         if (inbox === "review") {
-          const data = await api<ReviewTask[]>("projects/review-inbox");
+          const data = await api<ReviewTask[]>("projects/review-inbox" + (space ? "?space=" + encodeURIComponent(space) : ""));
           if (n === request) setTasks(data);
         } else {
           const data = await api<Summary[]>("projects");
@@ -108,7 +113,7 @@ export function ConversationHistory({
       window.removeEventListener("focus", load);
       document.removeEventListener("visibilitychange", load);
     };
-  }, [inbox, attempt]);
+  }, [inbox, attempt, space]);
   const needle = query.trim().toLocaleLowerCase();
   const matches = (...parts: string[]) =>
     parts.join(" ").toLocaleLowerCase().includes(needle);

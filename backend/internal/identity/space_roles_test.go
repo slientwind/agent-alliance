@@ -71,4 +71,26 @@ func TestTeamSpaceRoleChangesRequireAnActiveAdministrator(t *testing.T) {
 	if !strings.Contains(roles, `"id":"`+member+`","name":"Fixture","role":"space_admin"`) || strings.Contains(roles, outsider) {
 		t.Fatalf("unexpected team space roles: %s", roles)
 	}
+	enterprise := base
+	var space string
+	if err = db.QueryRow(ctx, "select id from spaces where team_id=$1 and kind='team'", team).Scan(&space); err != nil {
+		t.Fatal(err)
+	}
+	delegated := "/api/spaces/" + space + "/roles"
+	base = delegated
+	call(member, "PUT", "/"+admin, promote, 403)
+	base = enterprise
+	const lead = `{"previous":"space_admin","role":"space_admin","lead":true,"reason":"指定负责人"}`
+	call(admin, "PUT", "/"+member, lead, 204)
+	call(admin, "PUT", "/"+member, lead, 409)
+	base = delegated
+	call(member, "PUT", "/"+member, demote, 403)
+	call(member, "PUT", "/"+admin, lead, 403)
+	call(member, "PUT", "/"+outsider, promote, 404)
+	call(member, "PUT", "/"+admin, promote, 204)
+	call(member, "PUT", "/"+admin, promote, 409)
+	base = enterprise
+	call(admin, "PUT", "/"+member, demote, 204)
+	base = delegated
+	call(member, "PUT", "/"+admin, demote, 403)
 }

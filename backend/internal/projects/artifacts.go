@@ -49,7 +49,7 @@ func (s Server) artifactAction(w http.ResponseWriter, r *http.Request, u identit
 			return web.Fail(409, "当前项目未处于审核阶段")
 		}
 		var allowed bool
-		if err := tx.QueryRow(ctx, "select can_review from project_members where project_id=$1 and member_id=$2", p.ID, u.ID).Scan(&allowed); err != nil {
+		if err := tx.QueryRow(ctx, "select can_review and ($3 or content_review_allowed($1,$2)) from project_members where project_id=$1 and member_id=$2", p.ID, u.ID, edit).Scan(&allowed); err != nil {
 			return err
 		}
 		if !allowed {

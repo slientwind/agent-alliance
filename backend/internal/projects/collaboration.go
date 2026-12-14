@@ -96,22 +96,37 @@ func (b collaborationBrief) initialize(ctx context.Context, tx pgx.Tx, project, 
 // including explicit guests who cannot browse the owning team's workspace.
 func (s Server) collaborationTasks(w http.ResponseWriter, r *http.Request, u identity.Member) error {
 	type task struct {
-		ID     string `json:"id"`
-		Title  string `json:"title"`
-		Space  string `json:"space"`
-		Stage  string `json:"stage"`
-		Role   string `json:"role"`
-		People int    `json:"people"`
-		Steps  int    `json:"steps"`
+		ID            string `json:"id"`
+		Title         string `json:"title"`
+		Space         string `json:"space"`
+		Stage         string `json:"stage"`
+		Role          string `json:"role"`
+		People        int    `json:"people"`
+		Steps         int    `json:"steps"`
+		SpaceID       string `json:"spaceId"`
+		Questions     int    `json:"questions"`
+		Receipts      int    `json:"receipts"`
+		DispatchWaits int    `json:"dispatchWaits"`
+		Overdue       int    `json:"overdue"`
 	}
-	rows, err := s.DB.Query(r.Context(), `select p.id,p.title,s.name,p.stage,me.role,people.total,nodes.total
+	rows, err := s.DB.Query(r.Context(), `select p.id,p.title,s.name,p.stage,me.role,people.total,nodes.total,s.id,
+          questions.total,receipts.total,dispatch.total+(select count(*) from space_dispatch_queue q where q.run_id=active.id),questions.overdue+receipts.overdue
 		from project_members access join projects p on p.id=access.project_id
 		join spaces s on s.id=p.space_id and s.kind='team'
 		join task_participants me on (me.project_id,me.member_id)=(p.id,access.member_id)
 		cross join lateral (select count(*) total from task_participants where project_id=p.id) people
 		cross join lateral (select count(*) total from nodes where project_id=p.id and plan_version=p.plan_version) nodes
-		where access.member_id=$1 and (p.collaboration or people.total>1 or nodes.total>1)
-		order by p.updated_at desc,p.id`, u.ID)
+		left join lateral (select r.id from runs r where (r.project_id,r.plan_version)=(p.id,p.plan_version)
+              and r.status in ('running','blocked','paused','reconcile','queued') and not exists(select from change_batches cb where cb.run_id=r.id)
+              order by r.created_at desc,r.id limit 1) active on true
+        cross join lateral (select count(*) total,count(*) filter(where due_at<now()) overdue from task_step_questions q
+              where (q.project_id,q.plan_version)=(p.id,p.plan_version) and q.answer is null and p.stage not in ('delivered','adopted','cancelled','failed')) questions
+        cross join lateral (select count(*) total,count(*) filter(where a.due_at<now()) overdue from current_source_receipt_requests w
+              left join task_step_assignments a on (a.project_id,a.plan_version,a.ordinal)=(p.id,p.plan_version,w.ordinal)
+              where w.run_id=active.id) receipts
+        cross join lateral (select count(*) total from current_step_dispatch_waits w where w.run_id=active.id) dispatch
+        where access.member_id=$1 and ($2='' or p.space_id::text=$2) and (p.collaboration or people.total>1 or nodes.total>1)
+		order by p.updated_at desc,p.id`, u.ID, r.URL.Query().Get("space"))
 	if err != nil {
 		return err
 	}
@@ -121,4 +136,47 @@ func (s Server) collaborationTasks(w http.ResponseWriter, r *http.Request, u ide
 	}
 	w.Header().Set("Cache-Control", "no-store")
 	return web.JSON(w, 200, tasks)
+}
+
+// Upgrading changes only the working mode. The original conversation, plan
+// versions and participants stay in their existing space.
+func (s Server) upgradeConversation(w http.ResponseWriter, r *http.Request, u identity.Member) error {
+	var input struct{ Expected int }
+	if err := web.Read(r, &input); err != nil {
+		return err
+	}
+	ctx := r.Context()
+	err := database.WithTx(ctx, s.DB, func(tx pgx.Tx) error {
+		p, err := lock(ctx, tx, r.PathValue("id"), u.ID)
+		if err != nil {
+			return err
+		}
+		if p.Owner != u.ID || p.SpaceKind != "team" {
+			return web.Fail(403, "仅团队对话发起人可以升级协作")
+		}
+		var shared, allowed bool
+		err = tx.QueryRow(ctx, `select collaboration,space_role(space_id,$2) in ('member','space_admin') and
+    not exists(select from runs where project_id=$1 and status in ('queued','running','paused','blocked','reconcile'))
+    from projects where id=$1`, p.ID, u.ID).Scan(&shared, &allowed)
+		if err != nil || shared {
+			return err
+		}
+		if !allowed || p.Stage != "brief" || input.Expected != p.Revision {
+			return web.Fail(409, "对话正在执行或已变化，请刷新后核对")
+		}
+		if err = (collaborationBrief{}).initialize(ctx, tx, p.ID, u.ID); err != nil {
+			return err
+		}
+		if err = Note(ctx, tx, p.ID, "system", "已升级为多人协作，请核对分工后再启动。", u.ID); err != nil {
+			return err
+		}
+		if err = Touch(ctx, tx, p.ID, p.Stage); err != nil {
+			return err
+		}
+		return database.Audit(ctx, tx, u.ID, "project.collaboration", p.ID, map[string]any{"revision": p.Revision})
+	})
+	if err == nil {
+		w.WriteHeader(http.StatusNoContent)
+	}
+	return err
 }

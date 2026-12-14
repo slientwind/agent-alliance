@@ -1,3 +1,6 @@
+import { changedLines } from "./room-actions";
+import { blocksApproval } from "./feedback";
+import { hasSourceReview } from "./source-impact";
 import { X } from "lucide-react";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { ArtifactEditor, type RevisionDraft } from "./artifact-editor";
@@ -32,7 +35,7 @@ export function artifactAnchorKind(file: string | null): AnchorKind | undefined 
 }
 
 export function ArtifactCanvas({
-  project, artifact, user, commentRevision, focus, draft, update, refresh, close,
+  project, artifact, user, commentRevision, focus, draft, update, refresh, close, onVersion, initialVersion, selectVersion,
 }: {
   project: Project;
   artifact: Artifact;
@@ -43,9 +46,12 @@ export function ArtifactCanvas({
   update: (next?: RevisionDraft, expected?: RevisionDraft) => void;
   refresh: () => Promise<void>;
   close: () => void;
+  onVersion?: (version: number) => void;
+  initialVersion?: number;
+  selectVersion?: (version?: number) => void;
 }) {
   const title = useRef<HTMLHeadingElement>(null);
-  const [selection, setSelection] = useState<number | undefined>(focus?.version);
+  const [selection, setSelection] = useState<number | undefined>(initialVersion ?? focus?.version);
   const [focused, setFocused] = useState(focus);
   const [versions, setVersions] = useState<CanvasVersion[]>([]);
   const [historyError, setHistoryError] = useState("");
@@ -53,6 +59,7 @@ export function ArtifactCanvas({
   const [editError, setEditError] = useState("");
   const endpoint = "projects/" + project.id + "/artifacts/" + artifact.id;
   const version = selection ?? artifact.version;
+  useLayoutEffect(() => { onVersion?.(version); }, [version, onVersion]);
   useEffect(() => {
     if (focus) {
       setFocused(focus);
@@ -107,7 +114,9 @@ export function ArtifactCanvas({
       <label>成果版本
         <select value={current ? "" : selection ?? ""} onChange={event => {
           setFocused(undefined);
-          setSelection(Number(event.target.value) || undefined);
+          const next = Number(event.target.value) || undefined;
+          setSelection(next);
+          selectVersion?.(next);
           setEditError("");
         }}>
           <option value="">当前 · v{artifact.version}</option>
@@ -116,6 +125,15 @@ export function ArtifactCanvas({
         </select>
       </label>
       {historyError && <p role="alert">{historyError}</p>}
+      {current && version > 1 && !historyError &&
+        <VersionChanges key={version + "/" + project.revision} endpoint={endpoint} version={version} body={artifact.body} />}
+      {!current && <p>历史版本只读，切回当前版本后可办理审签。</p>}
+      {current && project.stage === "review" && (project.canReviewContent ?? project.canReview) && !historyError &&
+        (!artifact.approved || project.takeoverAssignment && artifact.needsTakeoverReview) &&
+        !artifact.draftBlock && !hasSourceReview(artifact) && !artifact.feedback.some(blocksApproval) &&
+        <button data-action="approve" type="button" disabled={busy} onClick={() => perform(() => api(endpoint + "/review", "POST", {
+          expected_version: artifact.version, assignment: project.takeoverAssignment || undefined,
+        }))}>审核通过 v{version}</button>}
       <CanvasEdition key={version} endpoint={endpoint} version={version}
         current={current ? artifact : undefined} commentRevision={commentRevision} accessRevision={project.revision}
         user={user.id} participants={project.participants ?? []} focused={focused?.version === version ? focused.comment : undefined}
@@ -123,7 +141,7 @@ export function ArtifactCanvas({
         canAssign={project.stage === "review" || project.stage === "brief"}
         pin={comment => { setSelection(version); setFocused({ comment, version }); }}
         resetFocus={() => setFocused(undefined)}
-        showVersion={next => { setFocused(undefined); setSelection(next); }} />
+        showVersion={next => { setFocused(undefined); setSelection(next); selectVersion?.(next); }} />
       {current && !historyError && !artifact.draftBlock && (
         <ArtifactEditor project={project} artifact={artifact} draft={draft} update={update} busy={busy} perform={perform} refresh={refresh} />
       )}
@@ -333,4 +351,27 @@ function CanvasComments({
       {error && <p role="alert">{error}</p>}
     </section>
   );
+}
+
+function VersionChanges({ endpoint, version, body }: { endpoint: string; version: number; body: string }) {
+  const [visible, show] = useState(false);
+  const [rows, setRows] = useState<ReturnType<typeof changedLines>>();
+  const [error, setError] = useState("");
+  useEffect(() => {
+    if (!visible) return;
+    let live = true;
+    setError("");
+    void api<CanvasVersion[]>(endpoint + "/versions?version=" + (version - 1)).then(([previous]) => {
+      if (!live) return;
+      if (!previous || !previous.body || previous.version !== version - 1) setError("上一版正文不可用。");
+      else setRows(changedLines(previous.body, body));
+    }).catch(e => { if (live) setError(e.message); });
+    return () => { live = false; };
+  }, [visible, endpoint, version, body]);
+  return <section>
+    <button type="button" aria-pressed={visible} onClick={() => show(!visible)}>对比 v{version - 1} 正文差异</button>
+    {visible && (error ? <p role="alert">{error}</p> : !rows ? <p>正在读取上一版…</p> : !rows.length ? <p>正文相同</p> :
+      rows.map(row => <div className="wb-diff" key={row.number}><small>第 {row.number} 行</small>
+        {row.before !== undefined && <del>{row.before}</del>}{row.after !== undefined && <ins>{row.after}</ins>}</div>))}
+  </section>;
 }
