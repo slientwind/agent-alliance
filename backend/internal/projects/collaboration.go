@@ -138,10 +138,19 @@ func (s Server) collaborationTasks(w http.ResponseWriter, r *http.Request, u ide
 	return web.JSON(w, 200, tasks)
 }
 
-// Upgrading changes only the working mode. The original conversation, plan
-// versions and participants stay in their existing space.
+// Save the suggested draft and the mode change together. Existing messages,
+// versions and participants stay in their space. No run or invitation is started.
 func (s Server) upgradeConversation(w http.ResponseWriter, r *http.Request, u identity.Member) error {
-	var input struct{ Expected int }
+	var input struct {
+		Expected    int
+		Instruction string
+		Draft       *struct {
+			Brief          string
+			Agents         []string
+			AgentRevisions []int
+			Dependencies   [][]int
+		}
+	}
 	if err := web.Read(r, &input); err != nil {
 		return err
 	}
@@ -167,10 +176,28 @@ func (s Server) upgradeConversation(w http.ResponseWriter, r *http.Request, u id
 		if err = (collaborationBrief{}).initialize(ctx, tx, p.ID, u.ID); err != nil {
 			return err
 		}
-		if err = Note(ctx, tx, p.ID, "system", "已升级为多人协作，请核对分工后再启动。", u.ID); err != nil {
+		if text := strings.TrimSpace(input.Instruction); text != "" {
+			if len(text) > 2048 {
+				return web.Fail(422, "请缩短分工说明")
+			}
+			if err := Note(ctx, tx, p.ID, "user", text, u.ID); err != nil {
+				return err
+			}
+		}
+		if err = Note(ctx, tx, p.ID, "system", "已升级为多人协作。请在协作成员中核对邀请和职责，确认分工及费用后再启动。", u.ID); err != nil {
 			return err
 		}
-		if err = Touch(ctx, tx, p.ID, p.Stage); err != nil {
+		if draft := input.Draft; draft != nil {
+			if len(draft.Agents) != len(draft.AgentRevisions) || len(draft.Agents) != len(draft.Dependencies) {
+				return web.Fail(422, "请核对分工步骤、版本与依赖")
+			}
+			if err = SavePlan(ctx, tx, p.ID, u.ID, PlanInput{
+				Expected: p.Revision, Brief: draft.Brief, Agents: draft.Agents,
+				AgentRevisions: draft.AgentRevisions, Dependencies: draft.Dependencies,
+			}); err != nil {
+				return err
+			}
+		} else if err = Touch(ctx, tx, p.ID, p.Stage); err != nil {
 			return err
 		}
 		return database.Audit(ctx, tx, u.ID, "project.collaboration", p.ID, map[string]any{"revision": p.Revision})

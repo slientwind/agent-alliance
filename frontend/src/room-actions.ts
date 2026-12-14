@@ -1,6 +1,37 @@
 import { agentDependencies } from "./collaboration-task";
-import type { Project } from "./client";
+import { suggestTeamPlan } from "./capability-match";
+import type { Agent, Project } from "./client";
 import type { PlanDraft } from "./plan-editor";
+
+export function requestsCollaboration(message: string) {
+  return /^升级为多人协作(?:分工)?(?:[，,]\s*请[^\n]{1,300})?[。！!]?$/.test(message.trim());
+}
+
+export function upgradeRequest(p: Project, available: Agent[], instruction = "") {
+  const request = { expected: p.revision, instruction };
+  if (
+    p.workflowTemplate ||
+    p.deliveryCoverage ||
+    p.plan?.nodes.length ||
+    p.plan?.sources.length ||
+    p.plan?.preferences.length ||
+    p.suggestion ||
+    (p.run && !p.run.general)
+  )
+    return request;
+  const brief = p.plan?.brief || p.messages.find((m) => m.kind === "user")?.body || p.title;
+  const { agents, mode } = suggestTeamPlan(brief, available, p.team);
+  if (!agents.length) return request;
+  return {
+    ...request,
+    draft: {
+      brief,
+      agents: agents.map((a) => a.id),
+      agentRevisions: agents.map((a) => a.published),
+      dependencies: agentDependencies(agents.length, mode),
+    },
+  };
+}
 
 export function arrangeDraft(draft: PlanDraft, message: string) {
   const match = /^(?:请)?(?:改为|改成|调整为)?(依次接力|分头汇总|独立分工)[。！!]?$/.exec(message.trim());

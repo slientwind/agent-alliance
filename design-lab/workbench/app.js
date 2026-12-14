@@ -399,9 +399,10 @@ const visibleKnowledge = () =>
   db.knowledge.filter((k) => k.scope === "全企公共底座" ||
     (db.space === "personal" ? k.space === "personal" && k.owner === db.role
       : k.space !== "personal" && k.scope !== spacesMeta.personal.name));
+const canOpenTask = (t) => t.space !== "personal" || t.owner === db.role;
 const visibleTasks = () =>
-  db.tasks.filter((t) => (t.space || "team") === db.space);
-const byId = (id) => db.tasks.find((t) => t.id === id);
+  db.tasks.filter((t) => canOpenTask(t) && (t.space || "team") === db.space);
+const byId = (id) => db.tasks.find((t) => canOpenTask(t) && t.id === id);
 const cat = (t) =>
   t.agents ? { ...categories[t.type], agents: t.agents } : categories[t.type];
 const finalApproverOf = (t) =>

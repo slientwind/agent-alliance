@@ -336,7 +336,8 @@ func TestTaskCollaborationRolesAndRevocationPostgres(t *testing.T) {
 		exec("insert into artifact_versions(artifact_id,version,body,reason) values($1,2,'更新文本','修订')", artifact)
 		exec("update artifacts set current_version=2 where id=$1", artifact)
 		request(http.MethodPost, path, nominee, payload, 409)
-		request(http.MethodPatch, path+"/"+comment.ID, nominee, map[string]any{"resolved": false, "expected_revision": 2}, 409)
+		// A historical edition stays immutable while the original discussion can still be reopened.
+		request(http.MethodPatch, path+"/"+comment.ID, nominee, map[string]any{"resolved": false, "expected_revision": 2}, 204)
 		latest := request(http.MethodGet, path+"?version=2", nominee, nil, 200)
 		if !strings.Contains(latest.Body.String(), `"comments":[]`) {
 			t.Fatalf("new version inherited old anchors: %s", latest.Body)

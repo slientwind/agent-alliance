@@ -37,3 +37,14 @@
 .business-diff td:last-child { background: var(--brand-soft); }
 .mutation-receipt { background: var(--brand-soft); border-radius: .5rem; padding: .5rem; }
 .knowledge-excerpt { margin: .8rem 0; white-space: pre-wrap; border-inline-start: 3px solid var(--border); padding-inline-start: .8rem; }
+
+.transfer-preview {
+  max-height: 34vh;
+  overflow: auto;
+  overflow-wrap: anywhere;
+  padding: 14px;
+  border: 1px solid var(--border);
+  border-radius: .65rem;
+  background: var(--bg-surface);
+}
+.transfer-preview p { margin-bottom: 0; }

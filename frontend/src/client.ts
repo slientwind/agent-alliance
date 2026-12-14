@@ -247,6 +247,7 @@ export type Artifact = {
   knowledgeCitations?: KnowledgeCitation[];
   businessProvenance?: BusinessProvenance[];
   canPromote?: boolean;
+  replyTo?: number | null;
   replyRun?: string | null;
   draftBlock?: "preference" | "rule" | null;
   upstreamEvidenceReady?: boolean | null;

@@ -446,6 +446,8 @@ func (s Server) detail(w http.ResponseWriter, r *http.Request, u identity.Member
 	'canPromote',p.owner=$1 and exists(select from spaces where id=p.space_id and kind='personal') and space_artifact_shareable(a.id,v.version),
 	'knowledgeCitations',case when distribution_readable(a.id,v.version,$1) then kb_run_citations(a.run_id,$1) else '[]'::jsonb end,
 	'businessProvenance',case when distribution_readable(a.id,v.version,$1) then business_run_provenance(a.run_id,$1) else '[]'::jsonb end,
+    'replyTo',case when distribution_readable(a.id,v.version,$1) then
+      (select g.goal_message_seq from general_agent_runs g where g.run_id=a.run_id and g.final_reply=a.id) end,
     'replyRun',case when distribution_readable(a.id,v.version,$1)
      and exists(select from general_agent_runs g join runs reply on reply.id=g.run_id and reply.status='completed'
       where g.run_id=a.run_id and g.final_reply=a.id

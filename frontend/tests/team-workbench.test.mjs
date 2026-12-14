@@ -263,3 +263,34 @@ test("ambiguous keys, multiple tables, invalid widths and code use line comparis
     assert.equal(diff(good, other), undefined);
   }
 });
+
+test("upgrade recognizes a direct request and keeps role suggestions out of access grants", () => {
+  const instruction = "升级为多人协作分工，请许禾核对盘点、陈序审核";
+  assert.ok(room.requestsCollaboration(instruction));
+  assert.ok(room.requestsCollaboration("升级为多人协作。"));
+  for (const question of ["请不要升级为多人协作分工", "升级为多人协作分工？", "升级为多人协作分工前要做什么"]) {
+    assert.ok(!room.requestsCollaboration(question));
+  }
+  const brief = "冬季包材供应商比价";
+  const p = { team: "t", revision: 9, run: { general: true }, messages: [{ kind: "user", body: brief }] };
+  const agents = ["报价助手", "交期助手", "汇总助手"].map((publishedName, i) => ({
+    team: "t",
+    publishedName,
+    publishedInstructions: brief,
+    publishedReady: true,
+    published: 2,
+    publishedOperation: "text",
+    id: String(i),
+  }));
+  const draft = { brief, agents: ["0", "1", "2"], agentRevisions: [2, 2, 2], dependencies: [[], [], [1, 2]] };
+  assert.deepEqual(room.upgradeRequest(p, agents, instruction), { expected: 9, instruction, draft });
+  for (const guarded of [
+    { workflowTemplate: {} },
+    { deliveryCoverage: {} },
+    { plan: { nodes: [], sources: [{}] } },
+    { run: { general: false } },
+    { suggestion: {} },
+  ]) {
+    assert.deepEqual(room.upgradeRequest({ ...p, ...guarded }, agents), { expected: 9, instruction: "" });
+  }
+});

@@ -332,13 +332,21 @@ func (s Server) storeDirectoryEntry(ctx context.Context, tx pgx.Tx, job collecti
 }
 
 func (s Server) storePlainDocumentChunks(ctx context.Context, tx pgx.Tx, id string, version int, hash string) error {
+	return s.copyPlainChunks(ctx, tx, id, version, hash, false)
+}
+
+func (s Server) copyPlainChunks(ctx context.Context, tx pgx.Tx, id string, version int, hash string, indexNow bool) error {
 	obj, err := s.Objects.Open(hash)
 	if err != nil {
 		return err
 	}
 	defer obj.Close()
 	reader := plainChunks{in: bufio.NewReader(obj), line: 1}
-	_, err = tx.CopyFrom(ctx, pgx.Identifier{"kb_chunks"}, []string{"document_id", "version", "ordinal", "body", "citation_anchor"},
+	columns := []string{"document_id", "version", "ordinal", "body", "citation_anchor"}
+	if indexNow {
+		columns = append(columns, "lexemes", "token_count")
+	}
+	_, err = tx.CopyFrom(ctx, pgx.Identifier{"kb_chunks"}, columns,
 		pgx.CopyFromFunc(func() ([]any, error) {
 			body, first, last, err := reader.next()
 			if errors.Is(err, io.EOF) {
@@ -347,7 +355,12 @@ func (s Server) storePlainDocumentChunks(ctx context.Context, tx pgx.Tx, id stri
 			if err != nil {
 				return nil, err
 			}
-			return []any{id, version, reader.ordinal, body, fmt.Sprintf(`{"kind":"lines","startLine":%d,"endLine":%d}`, first, last)}, nil
+			row := []any{id, version, reader.ordinal, body, fmt.Sprintf(`{"kind":"lines","startLine":%d,"endLine":%d}`, first, last)}
+			if indexNow {
+				terms, count := knowledge.LexemeCounts(body)
+				row = append(row, terms, count)
+			}
+			return row, nil
 		}))
 	if err != nil {
 		return err

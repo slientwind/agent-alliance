@@ -89,7 +89,8 @@ func (s Server) addNote(w http.ResponseWriter, r *http.Request, actor identity.M
    values($1,1,$2,$3,'text/plain')`, id, "sha256:"+hash, hash); err != nil {
 			return err
 		}
-		if err = s.storePlainDocumentChunks(ctx, tx, id, 1, hash); err != nil {
+		// A confirmed note can be referenced by the very next conversation turn.
+		if err = s.copyPlainChunks(ctx, tx, id, 1, hash, true); err != nil {
 			return err
 		}
 		return database.Audit(ctx, tx, actor.ID, "knowledge.note.create", id, map[string]string{"space": space, "collection": collection})

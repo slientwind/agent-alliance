@@ -99,10 +99,10 @@ try {
   await page.waitForURL(/\/chat\/.+/);
   const url = page.url();
   await page.getByRole("button", { name: "升级为多人协作分工" }).click();
-  await page.getByRole("heading", { name: "分工方案草案" }).waitFor();
+  await page.getByRole("heading", { name: /分工方案草案/ }).waitFor();
   assert.equal(page.url(), url);
   await page.reload();
-  await page.getByRole("heading", { name: "分工方案草案" }).waitFor();
+  await page.getByRole("heading", { name: /分工方案草案/ }).waitFor();
   assert.equal((await reader.request.get("/api/projects/" + url.split("/").at(-1))).status(), 404);
   await page.getByRole("button", { name: "团队工作台" }).click();
   await page.getByRole("button", { name: /多人协作/ }).click();
@@ -426,7 +426,7 @@ try {
       assert.equal(await reviewPage.locator(".artifact-canvas [data-action=approve]").count(), 0);
       assert.equal(await reviewPage.getByRole("button", { name: "审核此版本" }).count(), 0);
       await canvas.getByText(/历史退回意见.*千件总价/).waitFor();
-      assert.equal(await canvas.getByRole("button", { name: /批注|发送评论|标记已解决/ }).count(), 0);
+      assert.equal(await canvas.getByRole("button", { name: /批注|发送评论/ }).count(), 0);
       await canvas.getByRole("button", { name: "回到当前版本 v2" }).click();
       await canvas.getByText(note, { exact: false }).waitFor();
       console.log("checked cell differences, comment replay, shared feed, history and stale comment denial");
@@ -558,6 +558,9 @@ try {
     const personalDoc = await helper.request.post(privateBase, privateRequest);
     assert.equal(personalDoc.status(), 201);
     const privateDocId = (await personalDoc.json()).documentId;
+    const freshSearch = "/api/spaces/" + personalId + "/knowledge/search?q=" + encodeURIComponent("私有核对记录");
+    const freshMatches = await (await helper.request.get(freshSearch)).json();
+    assert.ok(freshMatches.matches.some((hit) => hit.documentId === privateDocId));
     const privateFile = privateBase + "/" + privateDocId + "/citations/1/1/file";
     assert.equal((await helper.request.get(privateFile)).status(), 200);
     assert.equal((await admin.request.get(privateFile)).status(), 404);
@@ -771,6 +774,176 @@ try {
     console.log(
       "checked signed versions, cross-tab filters, drilldown, routing persistence, delegation and revocation",
     );
+    // Private evidence must block publication even if the owner posts directly.
+    const restrictedChat = await open(helper);
+    await restrictedChat.goto("/chat");
+    await restrictedChat.getByLabel("当前空间", { exact: true }).selectOption(personalId);
+    await restrictedChat.getByLabel("模型档位").waitFor();
+    const restrictedPrompt = restrictedChat.getByLabel("消息", { exact: true });
+    await restrictedPrompt.fill("根据个人盘点制度，整理私有核对记录");
+    await restrictedPrompt.press("Enter");
+    await restrictedChat.waitForURL(/\/chat\/.+/);
+    const origin = "/api/projects/" + restrictedChat.url().split("/").at(-1);
+    await restrictedChat
+      .getByRole("button", { name: /个人盘点制度 v1/ })
+      .first()
+      .click({ timeout: 18000 });
+    await restrictedChat
+      .locator(".knowledge-canvas")
+      .getByText("私有核对记录", { exact: false })
+      .first()
+      .waitFor();
+    const blocked = (await (await helper.request.get(origin)).json()).artifacts[0];
+    assert.equal(blocked.canPromote, false);
+    assert.equal(await restrictedChat.getByRole("button", { name: "移交至团队空间" }).count(), 0);
+    assert.equal(
+      (
+        await helper.request.post("/api/spaces/" + personalId + "/promote", {
+          data: { destination: team.id, kind: "artifact", item: blocked.id, version: blocked.version },
+          headers: { "Idempotency-Key": crypto.randomUUID() },
+        })
+      ).status(),
+      404,
+    );
+    await restrictedChat.close();
+    console.log("checked live citation and denial of publication based on private evidence");
+    const cleanId = (await (await reviewer.request.get("/api/spaces")).json()).find(
+      (s) => s.kind === "personal",
+    ).id;
+    const personal = await open(reviewer);
+    await personal.goto("/chat");
+    await personal.getByLabel("当前空间", { exact: true }).selectOption(cleanId);
+    const prompt = personal.getByLabel("消息", { exact: true });
+    await personal.getByLabel("模型档位").waitFor();
+    const secretDraft = "未发布的私有草稿";
+    async function askPrivate(question, reply) {
+      await prompt.fill(question);
+      await prompt.press("Shift+Enter");
+      assert.equal(await prompt.inputValue(), question + "\n");
+      const next = personal.waitForResponse(
+        (r) => r.url().endsWith("/general-runs") && r.request().method() === "POST",
+      );
+      await prompt.press("Enter");
+      const started = await next;
+      assert.ok(started.ok(), "启动通用模型 " + started.status());
+      await personal.waitForURL(/\/chat\/.+/);
+      const path = "/api/projects/" + personal.url().split("/").at(-1);
+      for (let retry = 0; retry < 80; retry++) {
+        const info = await (await reviewer.request.get(path)).json();
+        if (info.artifacts.some((a) => a.body.includes(reply) && a.canPromote)) {
+          await personal.getByText(reply, { exact: false }).first().waitFor();
+          return path;
+        }
+        if (retry === 79 || info.run?.status === "failed") {
+          console.log(
+            "personal status",
+            info.stage,
+            info.run?.status,
+            info.artifacts.map((a) => [a.name, a.canPromote]),
+          );
+          throw Error("未收到可移交的答复");
+        }
+        await personal.waitForTimeout(250);
+      }
+    }
+    const privatePath = await askPrivate(secretDraft + "，整理采购复盘要点", "初稿只在个人空间核对");
+    assert.equal(await askPrivate("请基于上一轮整理公开简报", "团队简报已按交付周期整理"), privatePath);
+    await personal.getByRole("button", { name: "移交至团队空间" }).click();
+    const modal = personal.getByRole("dialog", { name: "移交至团队空间" });
+    const candidate = (await (await reviewer.request.get(privatePath)).json()).artifacts.find((a) =>
+      a.body.includes("团队简报已按交付周期整理"),
+    );
+    await modal.getByLabel("移交成果").selectOption(candidate.id);
+    await modal.getByLabel("团队空间").selectOption(team.id);
+    const preview = modal.getByRole("region", { name: "团队可见的内容" });
+    await preview.getByText(/团队简报已按交付周期整理/).waitFor();
+    assert.doesNotMatch(await preview.innerText(), /未发布的私有草稿|初稿只在个人空间核对/);
+    await capture(personal, "transfer");
+    const requestReceipt = personal.waitForResponse((r) => r.url().endsWith("/promote"));
+    await modal.getByRole("button", { name: "确认移交成果" }).click();
+    const received = await requestReceipt;
+    assert.equal(received.status(), 201);
+    const receipt = await received.json();
+    await modal.getByRole("button", { name: "查看团队成果快照" }).click();
+    await personal.waitForURL(/knowledge\?publication=/);
+    await personal.reload();
+    assert.equal(await personal.getByLabel("当前空间", { exact: true }).inputValue(), team.id);
+    const snapshot = personal.getByRole("region", { name: "团队成果快照" });
+    await snapshot.getByText("团队简报已按交付周期整理", { exact: false }).waitFor();
+    const openSnapshot = await admin.request.get(base + "/publications/" + receipt.id);
+    assert.equal(openSnapshot.status(), 200);
+    assert.match(await openSnapshot.text(), /团队简报已按交付周期整理/);
+    assert.doesNotMatch(await openSnapshot.text(), /私有草稿|初稿只在个人空间核对/);
+    assert.equal((await admin.request.get(privatePath)).status(), 404);
+    assert.equal((await (await reviewer.request.get(privatePath)).json()).spaceId, cleanId);
+    await personal.close();
+    const quick = await open(admin);
+    await quick.goto("/chat");
+    await quick.getByLabel("当前空间", { exact: true }).selectOption(team.id);
+    await quick.getByRole("button", { name: /单步直出/ }).click();
+    await quick.getByLabel("模型档位").waitFor();
+    const direct = quick.getByLabel("消息", { exact: true });
+    await direct.fill("核对临时补货计划，冬季包材供应商比价");
+    await direct.press("Enter");
+    await quick
+      .getByText(/备用通道已完成补货计划核对/)
+      .first()
+      .waitFor({ timeout: 20000 });
+    assert.equal(await quick.locator(".coordination, #coordination-plan").count(), 0);
+    const taskId = quick.url().split("/").at(-1);
+    const attempts = (await read(admin)).calls.filter((call) => call.project === taskId);
+    assert.ok(attempts.some((call) => call.model === "主用" && call.providerStatus === 503));
+    assert.ok(attempts.some((call) => call.model === "备用" && call.fallback && call.success));
+    await quick.getByText("即时对话模式").waitFor();
+    const liveAnswer = quick.locator(".wb-answer").filter({ hasText: "备用通道已完成补货计划核对" });
+    await liveAnswer.waitFor();
+    assert.ok(
+      await liveAnswer.evaluate(
+        (el) =>
+          el.getBoundingClientRect().bottom <= document.querySelector(".composer").getBoundingClientRect().top,
+      ),
+    );
+    await capture(quick, "quick");
+    const history = await (await admin.request.get("/api/projects/" + taskId)).json();
+    const transition = "/api/projects/" + taskId + "/collaboration";
+    assert.equal(
+      (await admin.request.post(transition, { data: { expected: history.revision - 1 } })).status(),
+      409,
+    );
+    assert.equal(
+      (
+        await admin.request.post(transition, {
+          data: {
+            expected: history.revision,
+            draft: { brief: "无效草案", agents: [], dependencies: [], agentRevisions: [] },
+          },
+        })
+      ).status(),
+      422,
+    );
+    assert.ok(!(await (await admin.request.get("/api/projects/" + taskId)).json()).collaboration);
+    await direct.fill("升级为多人协作分工，请许禾核对盘点、陈序审核");
+    const upgraded = quick.waitForResponse((r) => r.url().endsWith(transition));
+    await direct.press("Enter");
+    const saved = await upgraded;
+    assert.equal(saved.status(), 204);
+    await quick.getByRole("heading", { name: /分工方案草案/ }).waitFor();
+    await quick.reload();
+    await quick.getByRole("heading", { name: /分工方案草案/ }).waitFor();
+    const after = await (await admin.request.get("/api/projects/" + taskId)).json();
+    await liveAnswer.waitFor();
+    assert.equal(after.stage, "plan");
+    assert.equal(after.plan.nodes.length, 3);
+    assert.equal(after.planVersion, history.planVersion + 1);
+    assert.deepEqual(after.messages.slice(0, history.messages.length), history.messages);
+    assert.deepEqual(after.participants, history.participants);
+    assert.equal(after.run?.id, history.run.id);
+    assert.equal((await admin.request.post(transition, { data: saved.request().postDataJSON() })).status(), 204);
+    assert.equal((await (await admin.request.get("/api/projects/" + taskId)).json()).revision, after.revision);
+    console.log("checked upgraded draft after a live reply, atomic rollback, replay and retained conversation");
+    await quick.close();
+    console.log("checked primary 503 and a successful fallback on the local gateway");
+    console.log("checked two personal model turns, snapshot transfer and private conversation isolation");
   }
   const paths = [
     "/chat",

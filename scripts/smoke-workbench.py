@@ -27,6 +27,18 @@ class Provider(http.server.BaseHTTPRequestHandler):
         message = "报价明细\n\n|供应商|含税到厂价|\n|---|---|\n|橙禾纸业|285|\n|禾森包装|265|"
         if "千件总价" in str(request["messages"]):
             message = "报价明细\n\n|供应商|含税到厂价|千件总价|\n|---|---|---|\n|禾森包装|260|260000|\n|橙禾纸业|285|285000|"
+        context = str(request["messages"])
+        if "核对临时补货计划" in context:
+            if request["model"] == "主用":
+                self.send_error(503)
+                return
+            message = "备用通道已完成补货计划核对。"
+        if "个人盘点制度" in context:
+            message = "请按个人盘点制度核对本次盘点记录。"
+        if "未发布的私有草稿" in context:
+            message = "初稿只在个人空间核对。"
+            if "整理公开简报" in context:
+                message = "团队简报已按交付周期整理。"
         body = json.dumps({
             "id": "fixture", "model": "fixture",
             "choices": [{"index": 0, "message": {"role": "assistant", "content": message},
@@ -110,7 +122,7 @@ def main():
         provider.socket = tls.wrap_socket(provider.socket, server_side=True)
         threading.Thread(target=provider.serve_forever, daemon=True).start()
         stack.callback(provider.shutdown)
-        model = f"localhost:{provider.server_port}"
+        model = f"{HOST}:{provider.server_port}"
         password = secrets.token_hex(32)
 
         def container(port, *args):

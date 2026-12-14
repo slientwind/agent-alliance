@@ -273,13 +273,13 @@ func (s Server) resolveArtifactComment(w http.ResponseWriter, r *http.Request, a
 			return err
 		}
 		var author string
-		var version, revision, current int
+		var version, revision int
 		var resolved, canReview bool
-		err = tx.QueryRow(ctx, `select c.author_id,c.version,c.revision,c.resolved_at is not null,pm.can_review,a.current_version
+		err = tx.QueryRow(ctx, `select c.author_id,c.version,c.revision,c.resolved_at is not null,pm.can_review
 			from artifact_comments c join artifacts a on a.id=c.artifact_id
 			join project_members pm on pm.project_id=a.project_id and pm.member_id=$4
-			where c.id=$1 and a.id=$2 and a.project_id=$3 for update of c,a`, id, artifact, project, actor.ID).
-			Scan(&author, &version, &revision, &resolved, &canReview, &current)
+			where c.id=$1 and a.id=$2 and a.project_id=$3 for update of c`, id, artifact, project, actor.ID).
+			Scan(&author, &version, &revision, &resolved, &canReview)
 		if err != nil {
 			return err
 		}
@@ -288,9 +288,6 @@ func (s Server) resolveArtifactComment(w http.ResponseWriter, r *http.Request, a
 		}
 		if actor.ID != author && actor.ID != p.Owner && !canReview {
 			return web.Fail(403, "仅评论作者、发起人或审核人可更新解决状态")
-		}
-		if current != version {
-			return web.Fail(409, "历史版本的评论只读，请切回当前版本")
 		}
 		if revision != in.Expected {
 			return web.Fail(409, "评论状态已更新，请刷新")

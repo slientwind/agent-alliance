@@ -26,7 +26,7 @@ try {
     id: project, title: "月度报价", stage: "brief", revision: 4, owner: "member", reviewer: "member", team: "team", planVersion: 0,
     messages: [{ seq: 1, kind: "user", body: input }],
     artifacts: [{ id: "reply", name: "任务答复", ordinal: 33, version: 1, body: answer, approved: false,
-      reviewNotesReadable: true, feedback: [], sourceChanges: [], replyRun: run }],
+      reviewNotesReadable: true, feedback: [], sourceChanges: [], replyTo: 1, replyRun: run }],
     participants: [], handoffs: [], sharedAgents: [], deliveries: [], distributionCases: [],
     budget: { warning: false, pending: 0 }, costSummary: {}, suggestion: null, plan: null,
   };
@@ -55,6 +55,9 @@ try {
     return route.fulfill({ json: data[path] ?? [] });
   });
   await page.goto("/chat/" + project);
+  await page.getByRole("article", { name: "即时答复" }).getByText(answer, { exact: true }).waitFor();
+  assert.equal(await page.getByText(answer, { exact: true }).count(), 1);
+  assert.equal(await page.locator("#coordination-plan").count(), 0);
   const footer = page.getByRole("group", { name: "答复操作" });
   await footer.getByRole("button", { name: "复制答复" }).click();
   await footer.getByText("已复制答复").waitFor();

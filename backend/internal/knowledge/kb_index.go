@@ -70,6 +70,16 @@ type knowledgeIndexChunk struct {
 	Breadcrumb     []string
 }
 
+// LexemeCounts builds the same lexical index for interactive uploads and background ingestion.
+func LexemeCounts(text string) (map[string]int, int) {
+	words := KnowledgeLexemes(text)
+	counts := make(map[string]int, len(words))
+	for _, word := range words {
+		counts[word]++
+	}
+	return counts, len(words)
+}
+
 func maintainKnowledgeLexemes(ctx context.Context, db *pgxpool.Pool) (int, error) {
 	rows, err := db.Query(ctx, `select k.document_id,k.body,k.version,k.ordinal,k.breadcrumb from kb_chunks k
 	 join kb_documents d on (d.id,d.content_version)=(k.document_id,k.version)
@@ -84,13 +94,9 @@ func maintainKnowledgeLexemes(ctx context.Context, db *pgxpool.Pool) (int, error
 	}
 	batches := &pgx.Batch{}
 	for _, chunk := range chunks {
-		words := KnowledgeLexemes(strings.Join(chunk.Breadcrumb, " ") + " " + chunk.Body)
-		lexemes := make(map[string]int, len(words))
-		for _, word := range words {
-			lexemes[word]++
-		}
+		lexemes, count := LexemeCounts(strings.Join(chunk.Breadcrumb, " ") + " " + chunk.Body)
 		batches.Queue(`update kb_chunks set lexemes=$4,token_count=$5 where (document_id,version,ordinal)=($1,$2,$3) and lexemes is null`,
-			chunk.Document, chunk.Version, chunk.Entry, lexemes, len(words))
+			chunk.Document, chunk.Version, chunk.Entry, lexemes, count)
 	}
 	return len(chunks), database.WithTx(ctx, db, func(tx pgx.Tx) error { return tx.SendBatch(ctx, batches).Close() })
 }

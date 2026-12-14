@@ -50,7 +50,7 @@ import {
   type HistoryView,
 } from "./conversation-history";
 import type { FeedbackDraft } from "./feedback";
-import { arrangeDraft, assignCoordinator, isPlanSuggestion, questionFor } from "./room-actions";
+import { arrangeDraft, assignCoordinator, isPlanSuggestion, questionFor, requestsCollaboration, upgradeRequest } from "./room-actions";
 import { currentPlan, type PlanDraft } from "./plan-editor";
 import type { RevisionDraft } from "./artifact-editor";
 import { AgentPicker } from "./agent-picker";
@@ -1047,8 +1047,8 @@ function App() {
     setErr("");
     try {
       if (p) {
-        if (!hasFiles && !p.collaboration && p.spaceKind === "team" && /^升级为多人协作(?:分工)?[。！!]?$/.test(draft.trim())) {
-          await api("projects/" + p.id + "/collaboration", "POST", { expected: p.revision });
+        if (!hasFiles && !p.collaboration && p.spaceKind === "team" && requestsCollaboration(draft)) {
+          await api("projects/" + p.id + "/collaboration", "POST", upgradeRequest(p, agents, draft.trim()));
           drafts.current.delete(p.id);
           if (current.current === p.id) setDraft("");
           await refresh();
@@ -1686,7 +1686,7 @@ function App() {
                   <button type="button" disabled={busy} onClick={async () => {
                     setBusy(true);
                     try {
-                      await api("projects/" + p.id + "/collaboration", "POST", { expected: p.revision });
+                      await api("projects/" + p.id + "/collaboration", "POST", upgradeRequest(p, agents));
                       await refresh();
                     } catch (e) { setErr((e as Error).message); } finally { setBusy(false); }
                   }}>升级为多人协作分工</button>}

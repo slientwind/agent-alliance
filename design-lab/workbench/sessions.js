@@ -1539,7 +1539,19 @@ function handleConversationalMessage(t, text) {
   changed(t, "在共享对话中补充说明");
 }
 
+function previewTransfer(t, upgrade = false) {
+  if (t.space !== "personal" || t.owner !== db.role) return;
+  const summary = cat(t).advice;
+  modal(
+    "移交至采购协作组",
+    '<p class="intro">仅共享下方建议快照。个人对话、查询明细和原始资料保留在个人空间。</p>' +
+      '<label><input type="checkbox" id="shareSummary"> 移交建议 · v1</label><p>' + esc(summary) + "</p>",
+    button("run-publish-summary:" + (upgrade ? "plan" : "quick"), "确认移交成果", "primary", "Check"),
+  );
+}
+
 function upgradeQuickToCollab(t) {
+  if (t.space === "personal") return previewTransfer(t, true);
   const c = cat(t);
   t.kind = "collab";
   t.stage = "draft";
@@ -1681,15 +1693,28 @@ function sessionAction(act) {
     upgradeQuickToCollab(t);
     return;
   }
-  if (a === "run-promote-team") {
-    t.space = "team";
-    db.space = "team";
-    pushThread(t, {
-      kind: "system",
-      actor: "系统",
-      text: people[db.role] + " 已将本次个人空间对话移交至「采购协作组」，已自动挂载团队知识库与业务视图。",
+  if (a === "run-promote-team") return previewTransfer(t);
+  if (a === "run-publish-summary") {
+    if (t.space !== "personal" || t.owner !== db.role) return;
+    if (!$("shareSummary")?.checked) {
+      toast("请选择要移交的建议快照");
+      $("shareSummary")?.focus();
+      return;
+    }
+    const id = String(Math.max(42, ...db.tasks.map((item) => Number(item.id) || 0)) + 1).padStart(3, "0");
+    const summary = cat(t).advice;
+    const copy = newTask(id, cat(t).out, t.type, "quick", t.day, {
+      kind: "quick", owner: db.role, goal: summary, quickSummary: summary,
     });
-    changed(t, "已移交至采购协作组团队空间");
+    pushThread(copy, {kind: "system", actor: "系统", text: "已将本次个人空间对话移交至「采购协作组」，仅共享所选成果快照。"});
+    pushThread(copy, {kind: "agent", actor: cat(t).agents[0], text: summary});
+    event(copy, "接收个人空间的建议快照");
+    db.tasks.unshift(copy);
+    db.space = "team";
+    closeModal();
+    save();
+    goto("detail", copy.id);
+    if (b === "plan") upgradeQuickToCollab(copy);
     return;
   }
   if (a === "run-suggest") {

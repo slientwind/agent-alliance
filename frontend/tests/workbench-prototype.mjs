@@ -71,8 +71,26 @@ try {
   assert.doesNotMatch(await page.innerText("body"), /冬季包材供应商比价.*执行中/);
   await click("home-starter:0");
   await page.locator(".home-send").click();
-  await say("顺便对比一下缓冲纸的近期消耗趋势");
+  await say("顺便对比一下缓冲纸的近期消耗趋势，保留个人备注");
+  const original = page.url();
   await click("run-promote-team");
+  await click("run-publish-summary:quick");
+  assert.equal(page.url(), original);
+  await page.check("#shareSummary");
+  await click("run-publish-summary:quick");
+  await page.getByText(/仅共享所选成果快照/).waitFor();
+  const transferred = page.url();
+  assert.notEqual(transferred, original);
+  await page.reload();
+  await page.getByText(/仅共享所选成果快照/).waitFor();
+  assert.doesNotMatch(await page.innerText("body"), /顺便对比一下缓冲纸的近期消耗趋势，保留个人备注|行级只读/);
+  await page.goto(original);
+  await page.getByText("顺便对比一下缓冲纸的近期消耗趋势，保留个人备注", { exact: true }).first().waitFor();
+  await role(1);
+  await page.reload();
+  assert.doesNotMatch(await page.innerText("body"), /顺便对比一下缓冲纸的近期消耗趋势，保留个人备注/);
+  await role(0);
+  await page.goto(transferred);
   await click("run-upgrade-collab");
   await page.reload();
   await page.waitForSelector("#card-plan");
@@ -161,7 +179,10 @@ try {
   await page.selectOption("#version", "1");
   assert.equal(await action("sign").count(), 0);
   assert.equal(await page.locator('[data-act^="run-row-comment:"]').count(), 0);
-  await page.getByText(/历史退回意见/).first().waitFor();
+  await page
+    .getByText(/历史退回意见/)
+    .first()
+    .waitFor();
   await page.selectOption("#version", "2");
   assert.ok(await page.locator('[data-act^="run-row-comment:"]').count());
   await go("task/039/output");

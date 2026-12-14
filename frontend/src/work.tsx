@@ -25,7 +25,7 @@ import { SourceReview, hasSourceReview } from "./source-impact";
 import { ProjectFeedback, type ProjectFeedbackDraft } from "./project-feedback";
 import { ServiceRecommendations } from "./service-entry";
 import { AgentChecks } from "./agent-checks";
-import { useState, useEffect, useCallback, useRef } from "react";
+import { Fragment, useState, useEffect, useCallback, useRef } from "react";
 import {
   api,
   RequestError,
@@ -231,11 +231,28 @@ export function Work({
     !p.artifacts.some(hasSourceReview) && deliveryCandidates.every(a =>
       a.approved && !a.needsTakeoverReview && !hasSourceReview(a) && !a.feedback.some(blocksApproval));
   const sharedTask = p.collaboration || !!p.stepQuestions?.length || (p.spaceKind === "team" && (p.participants.length > 1 || (p.plan?.nodes.length ?? 0) > 1));
+  const quickReply = !sharedTask && p.run?.general && !p.workflowTemplate && !p.suggestion &&
+    !p.plan?.nodes.length && !planDraft && ["brief", "running"].includes(p.stage);
+  const prompts = new Set(p.messages.filter(m => m.kind === "user").map(m => m.seq));
+  const replies = new Map<number, Project["artifacts"]>();
+  const inline = new Set<string>();
+  for (const artifact of p.artifacts) {
+    if (!artifact.replyRun || !artifact.replyTo || !prompts.has(artifact.replyTo) || artifact.draftBlock ||
+        artifact.version !== 1 || !artifact.body) continue;
+    const group = replies.get(artifact.replyTo) ?? [];
+    group.push(artifact);
+    replies.set(artifact.replyTo, group);
+    inline.add(artifact.id);
+  }
   const previousFormats = p.suggestion?.requiredOutputs ?? p.previousPlanningOutputs ??
     [p.suggestion?.requiredOutput ?? p.previousPlanningOutput].filter((f): f is string => !!f);
   return (
     <div className="thread" ref={threadRef}>
       <h1>{p.title}</h1>
+      {quickReply && <div className="room-action">
+        <strong>即时对话模式</strong>
+        <small>{p.stage === "running" ? "正在处理" : "可在下方继续追问"}</small>
+      </div>}
       {sharedTask && <div className="room-action">
         <strong>{p.planVersion ? "方案 v" + p.planVersion : "待定分工"}</strong>
         <button type="button" onClick={() => {
@@ -272,9 +289,11 @@ export function Work({
           {p.budget.pending ? "查看待处理的预算申请" : "查看预算提醒"}
         </button>
       )}
-      {p.messages.map((m) => (
+      {p.messages.map((m, index) => {
+        if (m.kind === "assistant" && m.body === "本次任务答复已生成，可在成果中查看。" &&
+            replies.has(p.messages[index - 1]?.seq)) return null;
+        return <Fragment key={m.seq}>
         <article
-          key={m.seq}
           id={`project-message-${m.seq}`}
           tabIndex={-1}
           className={m.kind === "user" ? "bubble user" : "bubble"}
@@ -284,7 +303,14 @@ export function Work({
           {m.kind === "user" && m.mine && p.spaceKind === "team" &&
             <GlossaryCorrection project={p.id} message={m.seq} />}
         </article>
-      ))}
+        {replies.get(m.seq)?.map(answer => <article className="bubble wb-answer" key={answer.id} aria-label="即时答复">
+          <small>{answer.name} · v{answer.version}</small>
+          <MarkdownText content={answer.body} />
+          <ArtifactEvidence artifact={answer} openCitation={openCitation} />
+          {answer.reviewNotesReadable && <button type="button" onClick={() => openArtifact(answer.id)}>查看答复详情</button>}
+        </article>)}
+        </Fragment>;
+      })}
       {sharedTask && p.recentComments?.map(note => {
         const artifact = p.artifacts.find(item => item.id === note.artifact);
         return artifact && <article key={note.id} className="bubble wb-thread-note">
@@ -329,13 +355,13 @@ export function Work({
           />
         </>
       )}
-      {p.stage === "brief" && p.owner === user.id && !p.workflowTemplate && (
+      {!quickReply && p.stage === "brief" && p.owner === user.id && !p.workflowTemplate && (
         <ServiceRecommendations
           project={p.id}
           goal={p.messages.find((m) => m.kind === "user")?.body || p.title}
         />
       )}
-      {["brief", "plan"].includes(p.stage) &&
+      {!quickReply && ["brief", "plan"].includes(p.stage) &&
         p.owner === user.id &&
         (choices.length > 0 || !!pin) && (
           <details className="card" open={!p.workflowTemplate && (p.collaboration || uploadedPins?.length) && !p.plan && !p.suggestion ? true : undefined}>
@@ -535,7 +561,7 @@ export function Work({
           await Promise.all([reloadSources(), refresh()]);
         }}
       />
-      {(["brief", "plan"].includes(p.stage) || planDraft) &&
+      {!quickReply && (["brief", "plan"].includes(p.stage) || planDraft) &&
         p.owner === user.id && (
           <details className="card" ref={planSection} id="coordination-plan" tabIndex={-1} open={p.stage === "brief" || !!planDraft}>
             <summary>{sharedTask ? "微调分工" : "拟定协作方案"}</summary>
@@ -1092,10 +1118,10 @@ export function Work({
           {a.draftBlock ? (
             <p role="status">{a.draftBlock === "preference" ? "生成此候选时使用的个人偏好已失效。" : "生成此候选时使用的团队规则已失效。"}
               {p.owner === user.id ? "请核对重做范围。" : "请由项目发起人核对重做范围。"}</p>
-          ) : p.plan?.nodes[a.ordinal - 1]?.lookupPhase
+          ) : inline.has(a.id) ? null : p.plan?.nodes[a.ordinal - 1]?.lookupPhase
             ? <LookupBody artifact={a} project={p} sources={sources} />
             : <div className="preserve">{a.body}</div>}
-          {!a.draftBlock && <ArtifactEvidence artifact={a} openCitation={openCitation} />}
+          {!a.draftBlock && !inline.has(a.id) && <ArtifactEvidence artifact={a} openCitation={openCitation} />}
           {mayCaptureEvaluation && p.spaceId && !a.draftBlock && a.reviewNotesReadable &&
             (a.approved || a.replyRun || p.stage === "delivered") && <CaptureEvaluationCase key={a.version} space={p.spaceId} artifact={a} />}
           {a.replyRun && <ReplyActions artifact={a} project={p} owner={p.owner === user.id} busy={busy}

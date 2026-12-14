@@ -190,3 +190,14 @@ func TestKnowledgeHybridRankingRespectsEffectiveDatesAndLiveScope(t *testing.T) 
 		t.Fatalf("revoked space leaked documents: %+v %v", search, err)
 	}
 }
+
+func TestLexemeCountsForImmediateNotes(t *testing.T) {
+	counts, size := LexemeCounts("库存 库存 SKU-24")
+	if counts["库存"] != 2 || counts["sku-24"] != 1 || size != 7 {
+		t.Fatalf("unexpected counts %v, size %d", counts, size)
+	}
+	counts, size = LexemeCounts("。")
+	if counts == nil || len(counts) != 0 || size != 0 {
+		t.Fatal("empty index must remain distinguishable from pending indexing")
+	}
+}

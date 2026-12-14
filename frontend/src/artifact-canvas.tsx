@@ -282,7 +282,7 @@ function CanvasComments({
             comment.agentRun.status === "cancelled" ? "局部修改已取消" : "Agent 正在处理此处"
           )}</small>}
           {comment.resolvedAt && <small>已解决</small>}
-          {canComment && (canModerate || comment.author === user) && (
+          {(canModerate || comment.author === user) && (
             <button type="button" disabled={busy} onClick={() => void change(
               () => api(endpoint + "/comments/" + comment.id, "PATCH", { expected_revision: comment.revision, resolved: !comment.resolvedAt }),
               () => setNotice(comment.resolvedAt ? "评论已重新打开。" : "评论已解决。"),

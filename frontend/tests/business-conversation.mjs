@@ -106,6 +106,8 @@ try {
   await page.goto("/chat/" + privateID);
   await page.getByRole("button", { name: "移交至团队空间" }).click();
   const dialog = page.getByRole("dialog", { name: "移交至团队空间" });
+  await dialog.getByRole("region", { name: "团队可见的内容" }).getByText("仓库核对完毕").waitFor();
+  assert.doesNotMatch(await dialog.innerText(), /核对仓库差异/);
   await dialog.getByRole("button", { name: "确认移交成果" }).click();
   await dialog.getByRole("button", { name: "查看团队成果快照" }).click();
   await page.getByRole("region", { name: "团队成果快照" }).getByText("团队可见版本").waitFor();

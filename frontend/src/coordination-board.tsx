@@ -264,7 +264,7 @@ export function CollaborationBoard({
     [notice, setNotice] = useState(""),
     [error, setError] = useState("");
   const pending = useRef<{ body: string; key: string } | null>(null);
-  const run = p.run?.planVersion === p.planVersion ? p.run : null;
+  const run = p.run?.planVersion === p.planVersion && !(p.run?.general && p.stage === "brief" && p.collaboration) ? p.run : null;
   const nodes = p.plan?.nodes ?? [],
     step = Number.isInteger(selected) && selected > 0 && selected <= nodes.length && params.get("plan") === String(p.planVersion) ? selected : 0,
     node = nodes[step - 1];

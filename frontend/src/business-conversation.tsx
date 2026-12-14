@@ -127,13 +127,13 @@ export function PromoteConversation({ project, spaces, open }: {
 }) {
   const artifacts = project.artifacts.filter(item => item.canPromote);
   const teams = spaces.filter(item => item.kind === "team");
-  const [choice, choose] = useState(artifacts.at(-1)?.id ?? "");
+  const [choice, choose] = useState(() => artifacts.at(-1));
   const [team, chooseTeam] = useState(teams[0]?.id ?? "");
   const [receipt, setReceipt] = useState<{ id: string; spaceId: string }>();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const request = useRef<{ body: string; key: string } | undefined>(undefined);
-  const artifact = artifacts.find(item => item.id === choice);
+  const artifact = artifacts.find(item => item.id === choice?.id && item.version === choice.version);
 
   async function promote() {
     if (busy || !artifact || !team) return;
@@ -158,13 +158,22 @@ export function PromoteConversation({ project, spaces, open }: {
   </>;
   return <form className="form" onSubmit={event => { event.preventDefault(); void promote(); }}>
     <p>团队成员将看到所选成果版本的快照。原对话和协作记录保留在个人空间。</p>
-    <label>团队空间<select value={team} onChange={event => chooseTeam(event.target.value)} required>
+    <label>团队空间<select value={team} disabled={busy} onChange={event => chooseTeam(event.target.value)} required>
       {teams.map(item => <option key={item.id} value={item.id}>{item.name}</option>)}
     </select></label>
-    <label>移交成果<select value={choice} onChange={event => choose(event.target.value)} required>
+    <label>移交成果<select value={artifact?.id ?? ""} disabled={busy}
+      onChange={event => choose(artifacts.find(item => item.id === event.target.value))} required>
+      {!artifact && <option value="">成果版本或权限已变化，请重新选择</option>}
       {artifacts.map(item => <option key={item.id} value={item.id}>{item.name} · v{item.version}</option>)}
     </select></label>
     {error && <p role="alert">{error}</p>}
+    {artifact && <section className="transfer-preview" aria-label="团队可见的内容">
+      <strong>{artifact.name} · v{artifact.version}</strong>
+      {artifact.body && <p className="preserve">{artifact.body}</p>}
+      {artifact.file && <a href={"/api/projects/" + project.id + "/artifacts/" + artifact.id + "/file?version=" + artifact.version} download>
+        核对将一并共享的文件 · {artifact.file}
+      </a>}
+    </section>}
     <button className="primary" type="submit" disabled={busy || !artifact || !team}>确认移交成果</button>
   </form>;
 }
