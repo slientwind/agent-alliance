@@ -30,8 +30,26 @@ class Provider(http.server.BaseHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(body)
 
+    def do_PATCH(self):
+        self.server.purchase_writes += 1
+        key = self.headers.get("Idempotency-Key")
+        if (not self.path.startswith("/orders/PR-") or not key or str(uuid.UUID(key)) != key or
+                self.headers.get("Authorization") != "Bearer " + self.server.erp or
+                self.headers.get("If-Match") != '"order-v17"' or
+                json.loads(self.rfile.read(int(self.headers["Content-Length"]))) != {"supplier": "禾森包装"}):
+            self.send_error(400)
+            return
+        self.server.purchase_key = key
+        self.reply({"pending": True})  # Simulate an accepted order with a lost receipt.
+
     def do_GET(self):
         url = urllib.parse.urlsplit(self.path)
+        if self.headers.get("Authorization") == "Bearer " + self.server.erp:
+            if url.path.startswith("/orders/PR-"):
+                return self.reply({"supplier": "待选择", "etag": '"order-v17"'})
+            if self.server.purchase_key and url.path == "/receipts/" + self.server.purchase_key:
+                self.server.receipt_reads += 1
+                return self.reply({"idempotency_key": self.server.purchase_key, "reference": "PO-TEST-042"})
         if (url.path != "/stock" or self.headers.get("Authorization") != "Bearer " + self.server.grant or
                 urllib.parse.parse_qs(url.query) != {"employee": ["E1"], "department": ["D1"]}):
             self.send_error(403)
@@ -190,6 +208,9 @@ def main():
         stack.callback(provider.shutdown)
         model = f"{HOST}:{provider.server_port}"
         provider.subject = secrets.token_hex(24)
+        provider.erp = secrets.token_hex(32)
+        provider.purchase_key = ""
+        provider.purchase_writes = provider.receipt_reads = 0
         provider.grant = secrets.token_hex(24)
         provider.view = str(uuid.uuid4())
         provider.issuer = "https://" + model
@@ -259,9 +280,12 @@ SELECT id,'clean','{"status":"clean","license":"MIT"}'::jsonb FROM item;
         subprocess.run(["node", "tests/team-workbench.mjs"], cwd=ROOT / "frontend", check=True,
                        env=dict(os.environ, SMOKE_ORIGIN=origin, WORKBENCH_TEST_DAG="1",
                                 WORKBENCH_FIXTURE_ENDPOINT="https://" + model + "/v1",
+                                WORKBENCH_TEST_ERP=provider.erp,
                                 WORKBENCH_TEST_VIEW=provider.view, WORKBENCH_TEST_SUBJECT=provider.subject,
                                 WORKBENCH_RETRY_PORT=str(retry_port), WORKBENCH_TEST_TLS=str(folder),
                                 WORKBENCH_TEST_WORKER="1", WORKBENCH_TEST_PASSWORD=env["WORKBENCH_TEST_PASSWORD"]))
+        if provider.purchase_writes != 1 or not provider.receipt_reads:
+            raise RuntimeError("Expected exactly one ERP write followed by receipt reconciliation")
         # Replay the authorization checks inside the disposable database only.
         # Roll back the simulated loss of review rights before shutdown.
         subprocess.run(["docker", "exec", "-i", containers[5432], "psql", "-Xq", "-v", "ON_ERROR_STOP=1",

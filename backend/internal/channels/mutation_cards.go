@@ -46,7 +46,7 @@ func (f Feishu) notifyMutation(ctx context.Context, send func(context.Context, m
 	err := database.WithTx(ctx, f.DB, func(tx pgx.Tx) error {
 		if _, err := tx.Exec(ctx, `insert into business_mutation_notices(mutation_id,channel,binding_id)
 		  select a.id,'feishu',l.binding_id from pending_system_mutations a join channel_links l on l.member_id=a.approver_id and l.tenant=$1
-		   where a.status='pending' and a.expires_at>clock_timestamp() order by a.created_at limit 200
+		   where a.delivery_id is null and a.status='pending' and a.expires_at>clock_timestamp() order by a.created_at limit 200
 		  on conflict(mutation_id,channel) do update set binding_id=excluded.binding_id,message_id=null,sent_at=null,attempts=0,next_at=clock_timestamp()
 		  where business_mutation_notices.binding_id<>excluded.binding_id`, f.Tenant); err != nil {
 			return err

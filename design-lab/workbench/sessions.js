@@ -476,6 +476,11 @@ function inlineArtifactCard(t) {
   );
 }
 
+function mayWritePurchase(t) {
+  return t.type === 0 && t.space !== "personal" && t.stage === "done" &&
+    db.role === finalApproverOf(t) && db.role === (t.signedBy ?? finalApproverOf(t));
+}
+
 function inlineDeliveryCloseoutCard(t) {
   if (t.stage !== "done") return "";
   return (
@@ -490,8 +495,8 @@ function inlineDeliveryCloseoutCard(t) {
     esc(people[t.approvedBy ?? t.reviewer]) +
     "</small></div>" +
     '<div class="inline-card-body">' +
-    '<p style="font-size:13px">该版本已冻结留档。你可以将本次方案沉淀到团队知识库，或按 L2 门禁发起金蝶 ERP 采购申请单写回。</p>' +
-    (t.writeback?.status === "done"
+    '<p style="font-size:13px">该版本已冻结留档。归档与采购申请单写回分别确认。</p>' +
+    (!mayWritePurchase(t) ? "" : t.writeback?.status === "done"
       ? '<div class="provenance-bar" style="margin-top:10px">' +
         ico("CheckCircle2", 14) +
         "L2 写回已幂等落库 · 金蝶 ERP 单号：" +
@@ -506,9 +511,11 @@ function inlineDeliveryCloseoutCard(t) {
     (t.archivedToKb
       ? '<span class="kb-tag l0">✓ 已归档入团队知识库</span>'
       : button("run-archive-kb", "归档入团队知识库", "btn", "Archive")) +
-    (t.writeback?.status === "done"
+    (!mayWritePurchase(t) ? "" : t.writeback?.status === "done"
       ? '<span class="kb-tag l0">✓ ERP 采购单已生成</span>'
-      : button("run-writeback-preview", "L2 写回 ERP 预览", "primary", "ExternalLink")) +
+      : t.writeback?.status === "reconciling"
+        ? '等待对账，禁止重复写入' + button("run-writeback-check", "核对回执", "btn")
+        : button("run-writeback-preview", "L2 写回 ERP 预览", "primary", "ExternalLink")) +
     "</div></div></section>"
   );
 }
@@ -1561,7 +1568,7 @@ function previewTransfer(t, upgrade = false) {
   modal(
     "移交至采购协作组",
     '<p class="intro">仅共享下方建议快照。个人对话、查询明细和原始资料保留在个人空间。</p>' +
-      '<label><input type="checkbox" id="shareSummary"> 移交建议 · v1</label><p>' + esc(summary) + "</p>",
+      '<label class="inlinecheck"><input type="checkbox" id="shareSummary"> 移交建议 · v1</label><p>' + esc(summary) + "</p>",
     button("run-publish-summary:" + (upgrade ? "plan" : "quick"), "确认移交成果", "primary", "Check"),
   );
 }
@@ -1906,37 +1913,55 @@ function sessionAction(act) {
     changed(t, "已归档至团队知识库");
     return;
   }
-  if (a === "run-writeback-preview" && t.stage === "done") {
-    const topRow = computeArtifact(t, t.version).displayRows[0];
-    modal(
-      "L2 业务系统写回变更预览",
-      '<p class="intro">写入外部核心系统属于 <b>L2 强制门禁</b>，请人工核对以下变更字段，确认后按幂等键写入金蝶云星空 ERP 并返回正式单号。</p>' +
+  if (a.startsWith("run-writeback-")) {
+    if (!mayWritePurchase(t) || t.writeback?.status === "done") return;
+    const rows = computeArtifact(t, t.version).displayRows;
+    const record = "PR-" + t.id + "-v" + t.version;
+    if (a === "run-writeback-preview" && !t.writeback) {
+      modal("L2 业务系统写回变更预览",
+        '<p class="intro">金蝶云星空 ERP · 采购申请单 · ' + esc(record) + '</p>' +
+        '<label>拟选供应商<select id="purchaseSupplier"><option value="">从终审版表格选择</option>' +
+        rows.map(([supplier]) => "<option>" + esc(supplier) + "</option>").join("") + "</select></label>",
+        button("close", "关闭", "btn") + button("run-writeback-read", "读取原值并预览", "primary"));
+      return;
+    }
+    if (a === "run-writeback-read" && !t.writeback) {
+      const supplier = $("purchaseSupplier")?.value;
+      if (!supplier || !rows.some(([name]) => name === supplier)) return toast("请选择终审版供应商");
+      t.writeback = { status: "pending", summary: supplier, key: crypto.randomUUID(), record };
+      save();
+    }
+    const draft = t.writeback;
+    if (!draft || draft.record !== record || !rows.some(([name]) => name === draft.summary)) return;
+    if (draft.status === "pending" && (a === "run-writeback-preview" || a === "run-writeback-read")) {
+      modal("L2 业务系统写回变更预览",
         '<div class="wb-diff">' +
         "<div><span>目标系统</span><b>金蝶云星空 ERP · 采购申请单</b></div>" +
-        "<div><span>操作类型</span><b>新建采购申请（幂等键 PR-" + esc(t.id) + "-v" + t.version + "）</b></div>" +
-        "<div><span>拟选供应商</span><em>无 →</em><b>" + esc(topRow[0]) + "</b></div>" +
-        "<div><span>核准价格 / 指标</span><em>待定 →</em><b>" + esc(topRow[1]) + "</b></div>" +
-        "<div><span>依据成果版本</span><b>" + esc(cat(t).out) + " v" + t.version + "</b></div>" +
-        "</div>",
-      button("close", "取消", "btn") +
-        button("run-writeback-confirm", "批准写入系统（幂等执行）", "primary", "ShieldCheck"),
-    );
-    return;
-  }
-  if (a === "run-writeback-confirm" && t.stage === "done") {
-    const topRow = computeArtifact(t, t.version).displayRows[0];
-    t.writeback = {
-      status: "done",
-      docNo: "PO-20261203-" + t.id,
-      system: "金蝶云星空 ERP",
-      summary: topRow[0] + " · " + topRow[1],
-    };
-    pushThread(t, {
-      kind: "system",
-      actor: "系统",
-      text: people[db.role] + " 已确认 L2 写回，金蝶 ERP 已返回单号 " + t.writeback.docNo + "。",
-    });
-    changed(t, "L2 写回成功，单号 " + t.writeback.docNo);
+        "<div><span>业务单号</span><b>" + esc(record) + "</b></div>" +
+        "<div><span>幂等键</span><b style='overflow-wrap:anywhere'>" + esc(draft.key) + "</b></div>" +
+        "<div><span>拟选供应商</span><em>待选择 →</em><b>" + esc(draft.summary) + "</b></div>" +
+        "<div><span>依据成果版本</span><b>" + esc(cat(t).out) + " v" + t.version + "</b></div></div>" +
+        '<label class="inlinecheck"><input type="checkbox" id="receiptDelay"> 演示回执延迟</label>',
+        button("run-writeback-cancel:" + draft.key, "取消本次写回", "btn") +
+        button("run-writeback-confirm:" + draft.key, "批准写入系统（幂等执行）", "primary", "ShieldCheck"));
+      return;
+    }
+    if (draft.status === "pending" && b === draft.key && a === "run-writeback-cancel") {
+      delete t.writeback;
+      changed(t, "已取消本次写回");
+      return;
+    }
+    if (draft.status === "pending" && b === draft.key && a === "run-writeback-confirm") {
+      if ($("receiptDelay")?.checked) {
+        draft.status = "reconciling";
+        changed(t, "等待对账，系统不会重复写入");
+        return;
+      }
+    } else if (a !== "run-writeback-check" || draft.status !== "reconciling") return;
+    draft.status = "done";
+    draft.docNo = "PO-20261203-" + t.id;
+    draft.system = "金蝶云星空 ERP";
+    changed(t, "已核对采购回执");
     return;
   }
 

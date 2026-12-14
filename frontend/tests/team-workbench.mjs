@@ -611,6 +611,167 @@ try {
     }
     console.log("checked plan versions, step deep link, cross-account reply");
   }
+  // Signed delivery purchase. The local ERP intentionally omits the first receipt.
+  if (process.env.WORKBENCH_TEST_ERP) {
+    const address = new URL(process.env.WORKBENCH_FIXTURE_ENDPOINT);
+    assert.equal(address.hostname, "127.0.0.1");
+    const put = async (path, data) => {
+      const response = await admin.request.put(path, { data });
+      assert.ok(
+        response.ok(),
+        path + " " + response.status() + " " + (response.ok() ? "" : await response.text()),
+      );
+    };
+    const allow = "/api/admin/integrations/outbound-hosts";
+    const hosts = await (await admin.request.get(allow)).json();
+    const old = hosts.find((h) => h.host === address.hostname && h.port === Number(address.port));
+    if (!old?.enabled)
+      await put(allow, {
+        host: address.hostname,
+        port: Number(address.port),
+        trustedNetworks: ["127.0.0.1/32"],
+        enabled: true,
+        expectedRevision: old?.revision || 0,
+      });
+    const connector = crypto.randomUUID();
+    const param = { type: "string", location: "path", required: true };
+    await put(base + "/business/connectors/" + connector, {
+      name: "采购测试 ERP",
+      category: "erp",
+      provider: "openapi",
+      driver: "openapi_rest",
+      endpoint: address.origin,
+      enabled: true,
+      authMode: "service",
+      settings: {},
+      credential: { token: process.env.WORKBENCH_TEST_ERP },
+      operations: [
+        {
+          name: "original",
+          description: "读取原单",
+          method: "GET",
+          path: "/orders/{record}",
+          risk: "read",
+          parameters: { record: param },
+        },
+        {
+          name: "change",
+          description: "新增采购申请",
+          method: "PATCH",
+          path: "/orders/{record}",
+          risk: "write",
+          parameters: { record: param, supplier: { type: "string", location: "body", required: true } },
+        },
+        {
+          name: "receipt",
+          description: "核对采购回执",
+          method: "GET",
+          path: "/receipts/{key}",
+          risk: "read",
+          parameters: { key: param },
+        },
+      ],
+    });
+    await put(base + "/business/write-policies/" + crypto.randomUUID(), {
+      connectorId: connector,
+      label: "采购申请单",
+      enabled: true,
+      spec: {
+        previewOperation: "original",
+        writeOperation: "change",
+        reconcileOperation: "receipt",
+        recordParam: "record",
+        reconcileParam: "key",
+        reconcileKeyField: "idempotency_key",
+        receiptField: "reference",
+        revisionField: "etag",
+        fields: { supplier: "拟选供应商" },
+        deliverySupplierField: "supplier",
+      },
+    });
+    const current = await (await helper.request.get(task)).json();
+    const purchase = task + "/deliveries/" + current.deliveries[0].id + "/purchase";
+    const view = async (ctx) => {
+      const res = await ctx.request.get(purchase);
+      assert.equal(res.status(), 200);
+      return res.json();
+    };
+    const authorized = await view(helper);
+    assert.ok(authorized.sources?.length && authorized.policies?.length, "签署人应能选择已签版本和 ERP");
+    const source = authorized.sources[0],
+      policy = authorized.policies[0];
+    const data = {
+      artifact: source.artifact,
+      version: source.version,
+      policy: policy.id,
+      policyRevision: policy.revision,
+      connectorRevision: policy.connectorRevision,
+      supplier: "禾森包装",
+    };
+    assert.equal((await view(admin)).sources, null);
+    assert.equal((await admin.request.post(purchase, { data })).status(), 404);
+    assert.equal(
+      (await helper.request.post(purchase, { data: { ...data, supplier: "表外供应商" } })).status(),
+      422,
+    );
+    assert.equal((await helper.request.post(purchase, { data: { ...data, version: 0 } })).status(), 404);
+    assert.equal((await helper.request.post(purchase, { data: { ...data, policyRevision: 0 } })).status(), 409);
+    const tab = await open(helper);
+    await tab.goto("/chat/" + current.id);
+    const preview = tab.getByRole("button", { name: "L2 写回 ERP 预览" });
+    const dialog = tab.getByRole("dialog", { name: "L2 业务系统写回变更预览" });
+    const approve = dialog.getByRole("button", { name: /批准写入系统/ });
+    const prepare = async () => {
+      await preview.click();
+      const read = dialog.getByRole("button", { name: "读取原值并预览" });
+      assert.ok(await read.isDisabled());
+      await dialog.getByLabel("拟选供应商").selectOption({ label: "禾森包装" });
+      const created = tab.waitForResponse((r) => r.url().endsWith(purchase) && r.request().method() === "POST");
+      await read.click();
+      assert.equal((await created).status(), 201);
+      await dialog.getByText("待选择", { exact: true }).waitFor();
+      await approve.waitFor();
+    };
+    await prepare();
+    await dialog.getByRole("button", { name: "取消本次写回" }).click();
+    await tab.getByText("已取消本次写回").waitFor();
+    await prepare();
+    await tab.reload();
+    await preview.click();
+    await approve.waitFor();
+    await capture(tab, "erp-preview");
+    await tab.setViewportSize({ width: 390, height: 844 });
+    assert.ok(await dialog.evaluate((el) => el.scrollWidth <= el.clientWidth));
+    await tab.setViewportSize({ width: 1440, height: 900 });
+    const pending = await view(helper);
+    assert.equal(pending.card.after.supplier, "禾森包装");
+    assert.equal((await view(admin)).card, undefined);
+    assert.equal((await helper.request.post(purchase, { data })).status(), 409);
+    const decide = async (ctx, approve, key = pending.key) =>
+      (
+        await ctx.request.put(purchase + "/" + pending.card.mutationId, {
+          data: { key, expected: pending.card.revision, approve },
+        })
+      ).status();
+    assert.equal(await decide(admin, true), 404);
+    assert.equal(await decide(helper, true, crypto.randomUUID()), 409);
+    await approve.click();
+    await dialog.waitFor({ state: "hidden" });
+    assert.equal(await decide(helper, true), 204);
+    assert.equal(await decide(helper, false), 409);
+    await tab.getByText(/等待对账/).waitFor({ timeout: 25000 });
+    await tab.getByRole("button", { name: "核对回执", exact: true }).click();
+    const receipt = tab.getByText(/L2 写回已幂等落库.*PO-TEST-042/);
+    await receipt.waitFor({ timeout: 35000 });
+    await tab.reload();
+    await receipt.scrollIntoViewIfNeeded();
+    assert.equal(await preview.count(), 0);
+    assert.equal(await decide(helper, true), 204);
+    assert.equal((await helper.request.post(purchase, { data })).status(), 409);
+    await capture(tab, "erp-receipt");
+    await tab.close();
+    console.log("checked signed supplier, cancellation, approval replay and receipt-only reconciliation");
+  }
   await page.keyboard.press("Control+k");
   const search = page.getByRole("combobox", { name: /搜索对话/ });
   await search.fill("包材");
@@ -1762,7 +1923,13 @@ try {
     const stock = knowledge.getByRole("article").filter({ hasText: "库存台账" });
     await stock.getByRole("button", { name: "测试行权限连通" }).click();
     assert.equal(await knowledge.getByText("OBO 员工及当前部门行权限").count(), 3);
-    assert.equal(await knowledge.getByText("读 L0 · 系统写回须经 L2 预览确认").count(), 3);
+    const purchases = process.env.WORKBENCH_TEST_ERP ? 1 : 0;
+    assert.equal(await knowledge.getByText("读 L0 · 系统写回须经 L2 预览确认").count(), 3 + purchases);
+    if (purchases) {
+      const card = knowledge.getByRole("article").filter({ hasText: "采购测试 ERP" });
+      await card.getByText("空间授权只读").waitFor();
+      assert.equal(await card.getByRole("button", { name: "撤销本人授权" }).count(), 0);
+    }
     await knowledge.getByText(/连通 · 1 行 · 仅限获授权的本人及当前部门记录/).waitFor();
     await knowledge.getByText("补货周期台账", { exact: true }).click();
     await capture(knowledge, "business");

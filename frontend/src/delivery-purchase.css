@@ -1,0 +1,21 @@
+.purchase { margin-block: .75rem; }
+.purchase:has(dialog[open]) > [role="alert"] { display: none; }
+.purchase dialog {
+  width: min(36rem, calc(100vw - 2rem));
+  max-height: 90dvh;
+  box-sizing: border-box;
+  overflow-wrap: anywhere;
+  border: 1px solid var(--line);
+  border-radius: 1rem;
+  background: var(--paper, Canvas);
+  color: inherit;
+  padding: clamp(1rem, 3vw, 1.6rem);
+}
+.purchase dialog::backdrop { background: rgb(17 26 36 / .45); }
+.purchase dialog h3 { margin-top: 0; }
+.purchase dialog label { display: grid; gap: .35rem; margin-block: .75rem; }
+.purchase dialog select { min-width: 0; width: 100%; }
+.purchase dialog table { width: 100%; table-layout: fixed; text-align: left; border-collapse: collapse; }
+.purchase dialog :is(th,td) { background: var(--bg-active); padding: .6rem; }
+.purchase-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: .5rem; }
+.purchase-success { background: #21966f18; border-inline-start: 3px solid #21966f; padding: .75rem; overflow-wrap: anywhere; }

@@ -15,12 +15,17 @@ const mutationExecutionPermission = `exists(
  select from runs r join projects p on p.id=r.project_id join business_mutation_policies f on f.id=a.policy_id
  join business_connectors c on c.id=a.connector_id
  join project_members pm on pm.project_id=p.id and pm.member_id=a.approver_id
- where r.id=a.run_id and r.status='running' and general_run_inputs_usable(r.id) and event_run_write_allowed(r.id,c.id)
+ where r.id=a.run_id and (
+   (a.delivery_id is null and r.status='running' and general_run_inputs_usable(r.id) and event_run_write_allowed(r.id,c.id))
+   or (a.delivery_id is not null and a.delivery_actor=a.approver_id and r.status='completed' and event_run_write_allowed(r.id,c.id)
+    and coalesce(f.spec->>'deliverySupplierField','')<>'' and c.category='erp'
+    and delivery_purchase_allowed(a.delivery_id,a.delivery_artifact,a.delivery_version,a.delivery_actor)))
+  and f.connector_id=c.id and f.space_id=a.space_id
   and p.space_id=a.space_id and p.final_reviewer=a.approved_by and a.approver_id=a.approved_by
   and f.enabled and f.revision=a.policy_revision and c.enabled and c.revision=a.connector_revision
-  and space_role(a.space_id,r.actor) in ('space_admin','member')
+  and space_role(a.space_id,coalesce(a.delivery_actor,r.actor)) in ('space_admin','member')
   and space_role(a.space_id,a.approver_id) in ('space_admin','member')
-  and ($2='' or business_obo_grant_usable(c.id,r.actor,nullif($2,'')::uuid))
+  and ($2='' or business_obo_grant_usable(c.id,coalesce(a.delivery_actor,r.actor),nullif($2,'')::uuid))
 )`
 
 func (s Server) StepMutation(ctx context.Context, ref MutationRef) (MutationResult, error) {
@@ -200,6 +205,9 @@ func (s Server) ServeMutationReconciliation(ctx context.Context) {
 	ticker := time.NewTicker(10 * time.Second)
 	defer ticker.Stop()
 	for ctx.Err() == nil {
+		if err := s.dispatchPurchases(ctx); err != nil && ctx.Err() == nil {
+			slog.Warn("delivery purchase dispatch pending")
+		}
 		for range 15 {
 			busy, err := s.reconcileMutation(ctx)
 			if err != nil && ctx.Err() == nil {

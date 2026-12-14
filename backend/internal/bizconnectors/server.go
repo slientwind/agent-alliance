@@ -42,6 +42,10 @@ func (s Server) Routes(mux *http.ServeMux, auth identity.Server) {
 	mux.Handle("POST /api/spaces/{space}/business/views/{view}/test", auth.Protect(false, s.testView))
 	mux.Handle("GET /api/spaces/{space}/business/write-policies", auth.Protect(false, s.listMutationPolicies))
 	mux.Handle("PUT /api/spaces/{space}/business/write-policies/{policy}", auth.Protect(false, s.configureMutationPolicy))
+	const purchase = "/api/projects/{id}/deliveries/{delivery}/purchase"
+	mux.Handle("GET "+purchase, auth.Protect(false, s.purchaseStatus))
+	mux.Handle("POST "+purchase, auth.Protect(false, s.previewPurchase))
+	mux.Handle("PUT "+purchase+"/{mutation}", auth.Protect(false, s.decidePurchase))
 	mux.Handle("GET /api/projects/{id}/system-mutations", auth.Protect(false, s.listMutations))
 	mux.Handle("PUT /api/projects/{id}/system-mutations/{mutation}/decision", auth.Protect(false, s.decideMutation))
 }

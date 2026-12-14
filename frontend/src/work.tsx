@@ -1297,6 +1297,7 @@ export function Work({
         )}
       {p.deliveries.length > 0 && (
         <DeliveryHistory
+          viewer={user.id}
           project={p}
           base={base}
           busy={busy}

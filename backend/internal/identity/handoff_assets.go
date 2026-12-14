@@ -64,7 +64,7 @@ func transferSharedAssets(ctx context.Context, tx pgx.Tx, departing, successor, 
 		counts[step.name] = tag.RowsAffected()
 	}
 	tag, err := tx.Exec(ctx, `with moved as (
-	 update pending_system_mutations a set approver_id=$2,status=case when r.actor=$1 then 'expired' else 'pending' end,
+	 update pending_system_mutations a set approver_id=$2,status=case when r.actor=$1 or a.delivery_id is not null then 'expired' else 'pending' end,
 	  approved_by=null,decision_channel=null,decided_at=null,revision=a.revision+1
 	  from runs r,projects p,spaces s where a.run_id=r.id and r.project_id=p.id and p.space_id=s.id and p.final_reviewer=$2
 	   and a.approver_id=$1 and a.status in ('approved','pending')`+scope+` returning a.id

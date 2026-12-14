@@ -93,7 +93,7 @@ func (s Server) listMutations(w http.ResponseWriter, r *http.Request, actor iden
 	ctx := r.Context()
 	rows, err := s.DB.Query(ctx, `select `+mutationCols+` from pending_system_mutations a join runs r on r.id=a.run_id
 	 join projects p on p.id=r.project_id and p.space_id=a.space_id join project_members pm on pm.project_id=p.id and pm.member_id=$2
-	 where p.id=$1 and $2 in (r.actor,a.approver_id) and space_role(p.space_id,$2) in ('member','space_admin')
+	 where a.delivery_id is null and p.id=$1 and $2 in (r.actor,a.approver_id) and space_role(p.space_id,$2) in ('member','space_admin')
 	 order by a.created_at desc limit 80`, project, actor.ID)
 	if err != nil {
 		return err
@@ -137,7 +137,7 @@ func (m mutation) result() MutationResult {
 }
 
 const mutationCols = `a.id,a.run_id,r.project_id,a.space_id,a.connector_id,a.policy_id,a.idempotency_key,a.action_name,
- a.status,r.actor,a.approver_id,coalesce(a.external_receipt_no,''),coalesce(a.result_code,''),a.revision,a.policy_revision,
+ a.status,coalesce(a.delivery_actor,r.actor),a.approver_id,coalesce(a.external_receipt_no,''),coalesce(a.result_code,''),a.revision,a.policy_revision,
  a.connector_revision,a.reconciled_attempts,a.expires_at,a.payload_cipher`
 
 func (s Server) openMutation(m mutation) (mutationPayload, error) {
@@ -187,7 +187,7 @@ func (s Server) PrepareMutation(ctx context.Context, ref MutationRef, input Muta
 	var p MutationPolicy
 	err = s.DB.QueryRow(ctx, `select r.actor,p.final_reviewer,p.id,`+mutationPolicyCols+` from runs r
 	 join projects p on p.id=r.project_id join business_mutation_policies f on f.space_id=p.space_id
-	 where (r.id,f.id)=($1,$2) and r.status='running' and general_run_inputs_usable(r.id) and event_run_write_allowed(r.id,f.connector_id)
+	 where (r.id,f.id)=($1,$2) and coalesce(f.spec->>'deliverySupplierField','')='' and r.status='running' and general_run_inputs_usable(r.id) and event_run_write_allowed(r.id,f.connector_id)
 	  and space_role(f.space_id,r.actor) in ('member','space_admin') and f.enabled
 	  and space_role(f.space_id,p.final_reviewer) in ('member','space_admin')
 	  and exists(select from project_members m where (m.project_id,m.member_id)=(p.id,p.final_reviewer))`, ref.Run, input.Policy).
@@ -316,7 +316,7 @@ func DecideMutation(ctx context.Context, tx pgx.Tx, project, id, actor, medium s
 	var revision int
 	err := tx.QueryRow(ctx, `select a.status,a.revision,a.approved_by,a.run_id,p.id from pending_system_mutations a join runs r on r.id=a.run_id
 	 join projects p on p.id=r.project_id join project_members pm on pm.project_id=p.id and pm.member_id=$3
-	 where a.id=$2 and (nullif($1,'') is null or p.id=nullif($1,'')::uuid) and a.approver_id=$3 and p.final_reviewer=$3
+	 where a.delivery_id is null and a.id=$2 and (nullif($1,'') is null or p.id=nullif($1,'')::uuid) and a.approver_id=$3 and p.final_reviewer=$3
 	 and space_role(a.space_id,$3) in ('space_admin','member') and p.space_id=a.space_id for update of a`, project, id, actor).
 		Scan(&current, &revision, &decider, &run, &linkedProject)
 	if errors.Is(err, pgx.ErrNoRows) {

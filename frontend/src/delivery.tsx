@@ -1,3 +1,4 @@
+import { DeliveryPurchase } from "./delivery-purchase";
 import { held, distributionLabel } from "./distribution";
 import { useState, type FormEvent } from "react";
 import { api, type Project, type DeliveryCoverage, type DeliveryEdition } from "./client";
@@ -125,6 +126,7 @@ function DeliveryGaps({ coverage }: { coverage?: DeliveryCoverage | null }) {
 }
 
 export function DeliveryHistory({
+  viewer,
   base,
   project,
   busy,
@@ -134,6 +136,7 @@ export function DeliveryHistory({
   base: string;
   project: Project;
   busy: boolean;
+  viewer: string;
   archiveSpace?: string;
   revise: (data: {
     artifact: string;
@@ -180,6 +183,10 @@ export function DeliveryHistory({
         selected={selected}
         archiveSpace={archiveSpace}
       />
+      {project.collaboration && project.stage === "delivered" && project.reviewer === viewer &&
+        selected.id === latest.id && selected.distribution === "clear" && !selected.isPartial && (
+          <DeliveryPurchase key={selected.id + viewer} path={base + "/deliveries/" + selected.id + "/purchase"} />
+        )}
       {!held(selected.distribution) && (
         <div className="actions">
           <a href={"/api/" + base + "/delivery/package" + suffix} download>

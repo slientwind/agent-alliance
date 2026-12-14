@@ -33,6 +33,17 @@ const role = async (n) => {
   await page.locator('[aria-label="账号与演示身份"]').first().click();
   await click("role:" + n);
 };
+async function captureCheck(id, name) {
+  const box = await page.locator("#" + id).boundingBox();
+  assert.ok(box && box.width <= 22 && box.height <= 22, "复选框应与标签同排且尺寸正常");
+  if (process.env.WORKBENCH_PREVIEWS) {
+    await page.screenshot({
+      path: process.env.WORKBENCH_PREVIEWS + "/" + name + ".jpg",
+      quality: 88,
+      animations: "disabled",
+    });
+  }
+}
 async function measure() {
   const overflow = await page.evaluate(() => document.documentElement.scrollWidth - innerWidth);
   assert.ok(overflow <= 1, page.url() + " overflow " + overflow);
@@ -77,6 +88,7 @@ try {
   await click("run-publish-summary:quick");
   assert.equal(page.url(), original);
   await page.check("#shareSummary");
+  await captureCheck("shareSummary", "transfer-light");
   await click("run-publish-summary:quick");
   await page.getByText(/仅共享所选成果快照/).waitFor();
   const transferred = page.url();
@@ -212,12 +224,28 @@ try {
   await click("confirmSign");
   await page.reload();
   await click("run-archive-kb");
+  await role(1);
+  assert.equal(await action("run-writeback-preview").count(), 0);
+  await role(0);
+  for (const cancel of [true, false]) {
+    await click("run-writeback-preview");
+    await page.selectOption("#purchaseSupplier", { label: "禾森包装" });
+    await click("run-writeback-read");
+    await page.getByText(/PR-042-v2/).first().waitFor();
+    if (cancel) await prefix("run-writeback-cancel:");
+  }
+  await page.reload();
   await click("run-writeback-preview");
-  await page
-    .getByText(/PR-042-v2/)
-    .first()
-    .waitFor();
-  await click("run-writeback-confirm");
+  await page.check("#receiptDelay");
+  await captureCheck("receiptDelay", "purchase-light");
+  await page.setViewportSize({ width: 390, height: 844 });
+  assert.ok(await page.locator("#dialog").evaluate((el) => el.scrollWidth <= el.clientWidth));
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await prefix("run-writeback-confirm:");
+  await page.reload();
+  assert.equal(await action("run-writeback-preview").count(), 0);
+  await click("run-writeback-check");
+  await page.getByText(/PO-20261203-042/).first().waitFor();
   await page.reload();
   assert.equal(await action("run-writeback-preview").count(), 0);
   console.log("checked question, supply, v2, diff, handoff decline, delivery and simulated writeback");
@@ -388,7 +416,9 @@ try {
 } catch (e) {
   console.error(
     page.url(),
-    (await page.locator("button[data-act]:visible").evaluateAll((ns) => ns.map((n) => n.dataset.act))).slice(-28),
+    await page.locator("button[data-act]:visible")
+      .evaluateAll((ns) => ns.slice(-28).map((n) => n.dataset.act))
+      .catch(() => []),
     errors,
   );
   throw e;

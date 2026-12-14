@@ -51,6 +51,9 @@
 - 迁移 [255](../backend/internal/database/schema/255_review_branch_receipts.sql) 将反馈、分支运行和步骤补件请求修订绑定。事务内写入退回意见、待办、通知与调度记录。等待时不调用模型。沿用原件选句与核对流程，派发及采纳答复时复查审核权限，旧 Worker 不可派发新型退回。只在受影响步骤写新版本，汇总产出后反馈进入复核，未重新审核不得交付。
 - 对于员工授权的只读查询，溯源元数据仅增加姓名、调用轮次和位置。请求 `GET /api/answers/{id}/business-excerpts/{turn}/{position}?version=…` 时校验当前答复版本、本人身份、项目成员关系、原授权实例、语义视图修订及成果分发权限。仅解密当次成功调用的已过滤结果，仅投影公开或内部视图允许的标量字段，最多 8 行。响应设置 `private, no-store`。拒绝跨人、错版或失效授权的请求，不重查业务系统。项目响应的 `activityReadable` 与进展接口共用审阅和追踪有效期判断。
 - 业务连接器可单独加载 `BUSINESS_CA_FILE`，继续校验证书和出站策略。撤销员工授权时在同一事务中写入非空审计详情。已撤销的授权不重复产生审计事件。
+- [迁移 258](../backend/internal/database/schema/258_delivery_purchase.sql) 将交付采购申请绑定到交付条目、成果版本及签署人。单独的 ERP 写回策略以 `spec.deliverySupplierField` 指定唯一的字符串写入字段，不暴露为通用 Agent 动作。业务单号为 `PR-{项目 UUID}-v{交付批次}`，与成果版本、随机幂等键分别保存。要求 ERP 可按业务单号读取原值和记录版本。
+- `GET /api/projects/{id}/deliveries/{delivery}/purchase` 仅对有终审权的实际签署人返回采购信息。`POST` 同路径校验冻结版本、表格候选、策略和连接器修订，读取原单，复用加密预览。非本人、非最新完整交付、受限来源或已失效版本不能发起。`PUT …/purchase/{mutation}` 携带审批版本、决定和预览幂等键。重复同意不再派发，反向决定冲突。部分唯一索引仅允许拒绝、过期或确定未发送的失败重新预览。
+- Worker 领取已批准记录，检查当前授权、原值和版本，写入前再次检查权限。按配置使用服务身份或签署人本人 OBO 身份，携带 `If-Match` 与 `Idempotency-Key`。一旦可能已发送，即使 Worker 中断，也只按原键查询并验证回执。自动对账窗口为七天，超过窗口仍无回执须人工核对。
 - [迁移 257](../backend/internal/database/schema/257_team_catalog.sql) 记录团队、候选、版本、摘要、申请快照与处理人。`/api/spaces/{space}/catalog/{kind}` 支持查询、按版本申请和按记录 ID 决策。服务端从[随附元数据](../backend/internal/ecosystem/discovery.json)或非私有来源的已检查记录重建候选。相同申请只记录一次，摘要错配或阻断时拒绝。仅当前团队管理员可准入，需有效且摘要一致的企业核验包，撤回后读取时立即标记失效。随附快照不含执行物或服务凭据。
 - 目录点击「立即同步」复用企业管理员的扫描源、出站策略和手动扫描队列。只查询当前操作者的 `GET /api/admin/ecosystem/manual/{id}` 结果。失败或来源停用时保留旧快照，长任务在后台继续。
 - [迁移 256](../backend/internal/database/schema/256_team_agent_admission.sql) 冻结团队申请、草稿修订、文本执行版本与构建摘要。`POST /api/spaces/{space}/team-agents/{draft}` 校验本人草稿、当前团队和模型修订。同一草稿修订重放返回原申请，换模型冲突。独立生成文本 Agent，原始对话和 Studio 私有能力不会复制给它。
