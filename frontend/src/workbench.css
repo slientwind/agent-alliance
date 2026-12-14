@@ -951,3 +951,27 @@
 .wb-builtins small {
   color: var(--brand);
 }
+
+dialog.wb-return {
+  width: min(480px, calc(100vw - 28px));
+}
+.wb-return form,
+.wb-return label {
+  display: grid;
+  gap: 10px;
+  min-width: 0;
+}
+.wb-return :is(select,textarea) {
+  width: 100%;
+  min-width: 0;
+}
+.wb-return :is(h2,p) {
+  margin: 0;
+}
+.wb-return p {
+  line-height: 1.65;
+  font-size: 14px;
+}
+.wb-return .row {
+  justify-content: flex-end;
+}

@@ -145,7 +145,7 @@ func ApplySourceReceipt(ctx context.Context, tx pgx.Tx, run, actor, key string, 
 	var revision int
 	var project, state string
 	var version int
-	if err := tx.QueryRow(ctx, `select r.project_id,r.status,r.plan_version,r.control_revision from runs r join projects p on (p.id,p.plan_version)=(r.project_id,r.plan_version) where r.id=$1 and r.actor=p.owner and case when $3='lookup' then r.await_lookup_receipt else r.await_calculation_receipt end and exists(select from project_members pm where pm.project_id=p.id and pm.member_id=$2) for update of r,p`, run, actor, kind).Scan(&project, &state, &version, &revision); err != nil {
+	if err := tx.QueryRow(ctx, `select r.project_id,r.status,r.plan_version,r.control_revision from runs r join projects p on (p.id,p.plan_version)=(r.project_id,r.plan_version) where r.id=$1 and (r.actor=p.owner or exists(select from review_branch_receipts b where b.run_id=r.id and b.ordinal=$4)) and case when $3='lookup' then r.await_lookup_receipt else r.await_calculation_receipt end and exists(select from project_members pm where pm.project_id=p.id and pm.member_id=$2) for update of r,p`, run, actor, kind, in.Step).Scan(&project, &state, &version, &revision); err != nil {
 		return 0, err
 	}
 	var eligible bool

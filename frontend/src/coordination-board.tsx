@@ -378,7 +378,7 @@ export function CollaborationBoard({
   const status = states[step - 1],
     completed = states.filter((v) => v.done).length;
   const artifacts = p.artifacts.filter(
-    (a) => a.ordinal === step && run && a.runId === run.id,
+    (a) => a.ordinal === step && run && (a.runId === run.id || run.ruleBranchRebuild?.steps.some(s => s.step === step && s.artifact === a.id && (s.mode === "reuse" || status?.done))),
   );
   const validArtifact = (a: Project["artifacts"][number]) =>
     a.reviewNotesReadable && !a.draftBlock;

@@ -9,7 +9,7 @@ import (
 
 	"alliance/internal/database"
 	"alliance/internal/harness"
-	"alliance/internal/identity"
+
 	"alliance/internal/knowledge"
 	"alliance/internal/memory"
 	"alliance/internal/resources"
@@ -188,7 +188,7 @@ func (a Activities) commitModelReply(ctx context.Context, ref TextReplyRef, mode
 			return setState(ctx, tx, step, d.project, "blocked", "working_memory_invalidated", memory.Unavailable)
 		}
 		var granted bool
-		if err := tx.QueryRow(ctx, identity.RunGrantSQL, step.Run).Scan(&granted); err != nil {
+		if err := tx.QueryRow(ctx, executionGrantSQL, step.Run).Scan(&granted); err != nil {
 			return err
 		}
 		if !granted {
@@ -196,7 +196,7 @@ func (a Activities) commitModelReply(ctx context.Context, ref TextReplyRef, mode
 			if err := retireTextReply(ctx, tx, ref, "discarded"); err != nil {
 				return err
 			}
-			return setState(ctx, tx, step, d.project, "blocked", "delegation_expired", "提交成果前应用或成员委托已失效")
+			return setState(ctx, tx, step, d.project, "blocked", "delegation_expired", "提交成果前调用授权或审核职责已失效")
 		}
 		if ok, err := checkAgentEvidence(ctx, tx, step, &result, d); !ok || err != nil {
 			return err

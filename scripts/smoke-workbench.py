@@ -30,6 +30,9 @@ class Provider(http.server.BaseHTTPRequestHandler):
         context = str(request["messages"])
         if "到厂价核算 v1" in context and "报价单解析 v1" in context and "任务场景为采购比价" in context:
             message = "按采购口径核对" + message
+        if ("缺少运费明细，请重传回执" in context and "纸箱运费合计123元。" in context
+                and "这句话不允许带入本次模型" not in context):
+            message = "仅核对选中回执。" + message
         if "核对临时补货计划" in context:
             if request["model"] == "主用":
                 self.send_error(503)
@@ -132,9 +135,12 @@ def main():
         model = f"{HOST}:{provider.server_port}"
         password = secrets.token_hex(32)
 
+        containers = {}
+
         def container(port, *args):
             cid = subprocess.check_output(["docker", "run", "--rm", "-d", "-p", f"{HOST}::{port}", *args],
                                           env=dict(os.environ, POSTGRES_PASSWORD=password), text=True).strip()
+            containers[port] = cid
             stack.callback(subprocess.run, ["docker", "stop", "-t", "1", cid], stdout=subprocess.DEVNULL)
             return subprocess.check_output(["docker", "port", cid, str(port)], text=True).strip()
 
@@ -178,6 +184,28 @@ def main():
                                 WORKBENCH_FIXTURE_ENDPOINT="https://" + model + "/v1",
                                 WORKBENCH_RETRY_PORT=str(retry_port), WORKBENCH_TEST_TLS=str(folder),
                                 WORKBENCH_TEST_WORKER="1", WORKBENCH_TEST_PASSWORD=env["WORKBENCH_TEST_PASSWORD"]))
+        # Replay the authorization checks inside the disposable database only.
+        # Roll back the simulated loss of review rights before shutdown.
+        subprocess.run(["docker", "exec", "-i", containers[5432], "psql", "-Xq", "-v", "ON_ERROR_STOP=1",
+                        "-U", "postgres"], check=True, text=True, input="""
+BEGIN;
+DO $$
+DECLARE batch uuid;
+BEGIN
+ SELECT run_id INTO STRICT batch FROM review_branch_receipts;
+ UPDATE feedback SET state='required', candidate_version=null
+   WHERE id=(SELECT feedback_id FROM review_branch_receipts WHERE run_id=batch);
+ IF NOT review_branch_allowed(batch) THEN RAISE EXCEPTION 'review authorization missing'; END IF;
+ UPDATE project_members SET can_review=false WHERE (project_id,member_id)=
+   (SELECT project_id,actor FROM runs WHERE id=batch);
+ IF review_branch_allowed(batch) THEN RAISE EXCEPTION 'revoked reviewer still authorized'; END IF;
+ IF EXISTS(SELECT FROM runs r JOIN review_branch_receipts b ON b.run_id=r.id
+     WHERE r.id=batch AND task_receipt_allowed(r.id,b.ordinal,task_step_responsible(r.project_id,r.plan_version,b.ordinal)))
+ THEN RAISE EXCEPTION 'receipt still authorized after revocation'; END IF;
+END $$;
+ROLLBACK;
+""")
+        print("checked revocation of review and receipt authority")
 
 
 if __name__ == "__main__":

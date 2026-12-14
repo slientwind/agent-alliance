@@ -1445,7 +1445,7 @@ function handle(act) {
           "要求修改并触发局部重算",
           '<p class="intro">意见将绑定 v' +
             t.version +
-            ' 并回写至共享对话流。</p><form id="feedback"><label>返工范围<select name="scope"><option value="summary">仅重算汇总（复用两份上游明细）</option><option value="upstream">退回第 1 步重新补件（需 ' +
+            ' 并回写至共享对话流。仅重算汇总授权一次调用。退回上游时，补件人可见意见，重传后上游与汇总各调用一次。</p><form id="feedback"><label>返工范围<select name="scope"><option value="summary">仅重算汇总（复用两份上游明细）</option><option value="upstream">退回第 1 步重新补件（需 ' +
             people[t.supplier] +
             ' 重传）</option></select></label><label>修改意见<textarea name="reason" maxlength="300" required placeholder="例如：按含税到厂价升序排列，并补充每千件采购总价"></textarea></label></form>',
           button("return", "退回并通知重算", "primary", "RotateCcw"),

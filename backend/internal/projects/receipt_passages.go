@@ -44,7 +44,7 @@ func (s Server) receiptPassages(w http.ResponseWriter, r *http.Request, u identi
 	var kind ReceiptKind
 	var locations []byte
 	err = s.DB.QueryRow(r.Context(), `select v.extracted,v.extraction_locations,cr.kind from runs r
- join projects p on (p.id,p.plan_version)=(r.project_id,r.plan_version) and p.owner=r.actor
+ join projects p on (p.id,p.plan_version)=(r.project_id,r.plan_version)
  join project_members m on m.project_id=p.id and m.member_id=r.actor
  join current_source_receipt_requests cr on cr.run_id=r.id and cr.ordinal=$5 and coalesce(cr.request_revision,0)=$6
  join sources s on s.project_id=p.id and s.id::text=$3 and s.revoked_at is null

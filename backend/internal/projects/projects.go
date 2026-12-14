@@ -128,6 +128,7 @@ func (s Server) Routes(m *http.ServeMux, g identity.Server) {
 		"GET /api/projects/{id}/runs/{run}/trace":                                      s.trace,
 		"GET /api/projects/{id}/runs/{run}/activity":                                   s.activity,
 		"PATCH /api/projects/{id}/runs/{run}/trace-access":                             s.traceGrant,
+		"POST /api/projects/{id}/artifacts/{artifact}/return-upstream":                 s.returnUpstream,
 		"POST /api/projects/{id}/artifacts/{artifact}/revision-request":                s.startChange,
 		"POST /api/projects/{id}/artifacts/{artifact}/feedback/{feedback}/change-runs": s.startChange,
 		"POST /api/projects/{id}/change-runs/{change}/decision":                        s.decideChange,

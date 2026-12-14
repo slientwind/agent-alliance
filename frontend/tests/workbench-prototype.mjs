@@ -193,6 +193,7 @@ try {
   assert.ok(await page.locator('[data-act^="run-row-comment:"]').count());
   await go("task/039/output");
   await click("changes");
+  await page.getByText(/重传后上游与汇总各调用一次/).waitFor();
   await page.selectOption("#feedback [name=scope]", "upstream");
   await page.fill("#feedback [name=reason]", "请重传回执");
   await click("return");

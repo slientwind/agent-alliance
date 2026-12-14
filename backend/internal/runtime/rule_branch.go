@@ -72,6 +72,16 @@ func commitRuleBranchOutput(ctx context.Context, tx pgx.Tx, step Step, d context
 	if err != nil || tag.RowsAffected() == 0 {
 		return true, err
 	}
+	if _, err := tx.Exec(ctx, `with changed as (
+ update feedback f set state='verification',candidate_version=s.result_version,revision=f.revision+1
+ from review_branch_receipts b join rule_branch_steps s on s.run_id=b.run_id
+ where b.run_id=$1 and f.id=b.feedback_id and s.artifact_id=f.artifact_id
+ and f.base_version=s.base_version and s.mode='rebuild' and f.state='required'
+ returning f.id,f.revision,f.reviewer,f.candidate_version)
+ insert into feedback_events(feedback_id,revision,actor,action,reason,artifact_version)
+ select id,revision,reviewer,'submit','已按重传原件重算，请复核新版',candidate_version from changed`, step.Run); err != nil {
+		return true, err
+	}
 	if err := projects.Touch(ctx, tx, d.project, "review"); err != nil {
 		return true, err
 	}

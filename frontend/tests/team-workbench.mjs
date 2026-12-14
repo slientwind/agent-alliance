@@ -1276,6 +1276,172 @@ try {
     await host.close();
     await supplier.close();
     console.log("checked parallel lookup, delegated receipt upload and downstream resumption");
+    // The reviewer authorizes a new receipt for a single upstream branch.
+    {
+      const job = await create(
+        "projects",
+        {
+          goal: "核对包材报价、运费和交期",
+          space: team.id,
+          collaboration: {
+            members: [
+              { email: "he@example.test", role: "contributor" },
+              { email: "chen@example.test", role: "reviewer" },
+            ],
+          },
+        },
+        201,
+      );
+      const path = "projects/" + job.id;
+      const info = async (actor = admin) => (await actor.request.get("/api/" + path)).json();
+      await create(path + "/plan", {
+        expected: (await info()).revision,
+        brief: "核对包材报价、运费和交期",
+        agents: ids,
+        agentRevisions: [1, 1, 1],
+        dependencies: [[], [], [1, 2]],
+      });
+      const owner = await open(admin);
+      await owner.goto("/chat/" + job.id);
+      await owner.locator("#authorize-plan input[type=checkbox]").check();
+      await owner.locator("#authorize-plan button.primary").click();
+      async function review() {
+        for (let i = 0; i < 60; i++) {
+          const p = await info();
+          if (p.stage === "review") return p;
+          if (i === 59)
+            assert.fail(
+              JSON.stringify([
+                p.stage,
+                p.run?.status,
+                p.run?.attempts.map((a) => [a.step, a.status]),
+                p.run?.receiptRequests,
+              ]),
+            );
+          await owner.waitForTimeout(300);
+        }
+      }
+      const initial = await review();
+      const output = initial.artifacts.find((a) => a.ordinal === 3);
+      const url = "/chat/" + job.id + "?artifact=" + output.id + "&version=1";
+      await owner.goto(url);
+      await owner.locator(".artifact-canvas").waitFor();
+      assert.equal(
+        await owner.locator(".artifact-canvas").getByRole("button", { name: "要求修改", exact: true }).count(),
+        0,
+      );
+      const audit = await open(reviewer);
+      await audit.goto(url);
+      const launch = audit.locator(".artifact-canvas").getByRole("button", { name: "要求修改", exact: true });
+      await launch.click();
+      const dialog = audit.getByRole("dialog", { name: "要求修改并触发局部重算" });
+      await dialog.getByLabel("返工范围").selectOption("1");
+      await dialog.getByText(/等待 许禾 重传后/).waitFor();
+      const instruction = "纸箱报价缺少运费明细，请重传回执";
+      await dialog.getByLabel("修改意见").fill(instruction);
+      await capture(audit, "return-upstream");
+      const endpoint = "/api/" + path + "/artifacts/" + output.id + "/return-upstream";
+      const data = {
+        expected: initial.revision,
+        run: initial.run.id,
+        step: 1,
+        version: 1,
+        assignee: initial.stepCoordinators[0].member,
+        authorizeCalls: 2,
+        instruction,
+      };
+      const post = (actor, change = {}, key = crypto.randomUUID()) =>
+        actor.request.post(endpoint, { data: { ...data, ...change }, headers: { "Idempotency-Key": key } });
+      for (const actor of [admin, helper]) assert.equal((await post(actor)).status(), 403);
+      assert.equal((await post(reviewer, { authorizeCalls: 1 })).status(), 422);
+      assert.equal((await post(reviewer, { step: 3 })).status(), 409);
+      assert.equal((await post(reviewer, { version: 2 })).status(), 409);
+      assert.equal((await post(reviewer, { assignee: initial.owner })).status(), 409);
+      assert.equal((await info()).revision, initial.revision);
+      const action = audit.waitForResponse((r) => r.url().endsWith("/return-upstream"));
+      await dialog.getByRole("button", { name: "退回并通知重算" }).click();
+      const response = await action;
+      assert.equal(response.status(), 202, await response.text());
+      const next = (await response.json()).run;
+      const key = response.request().headers()["idempotency-key"];
+      assert.equal((await (await post(reviewer, {}, key)).json()).run, next);
+      assert.equal((await post(reviewer, { step: 2 }, key)).status(), 409);
+      assert.equal((await post(reviewer)).status(), 409);
+      await dialog.waitFor({ state: "hidden" });
+      await audit.reload();
+      await audit
+        .locator(".coord-map")
+        .getByText(/第 1 步 · 等原件/)
+        .waitFor();
+      await audit
+        .locator(".coord-map")
+        .getByText(/第 2 步 · 沿用成果/)
+        .waitFor();
+      const held = await info(helper);
+      assert.equal(held.run.id, next);
+      assert.equal(held.stage, "running");
+      assert.equal(held.run.receiptRequests[0].canSubmit, true);
+      assert.equal(held.run.attempts.length, 0);
+      assert.ok(held.messages.some((m) => m.body.includes("@许禾 请为第 1 步重传原件")));
+      assert.equal((await info(reviewer)).run.receiptRequests[0].canSubmit, false);
+      const supplier = await open(helper);
+      await supplier.goto("/inbox");
+      await supplier.getByLabel("当前空间", { exact: true }).selectOption(team.id);
+      await supplier
+        .getByRole("button", { name: /补交步骤原件/ })
+        .first()
+        .click();
+      const form = supplier.locator("[id^=receipt-]").filter({ hasText: "补充引用原件" });
+      await form.getByText(new RegExp(instruction)).first().waitFor();
+      const line = "纸箱运费合计123元。";
+      await form
+        .getByLabel("补充原件")
+        .setInputFiles({
+          name: "运费回执.txt",
+          mimeType: "text/plain",
+          buffer: Buffer.from(line + "\n这句话不允许带入本次模型。"),
+        });
+      await form.getByRole("button", { name: "上传并查看原句" }).click();
+      await form.getByRole("button", { name: /^纸箱运费合计/ }).click();
+      await form.getByRole("button", { name: "确认原句并继续回答" }).click();
+      const submission = supplier.waitForResponse((r) => r.url().endsWith("/lookup-receipts"));
+      await supplier.getByRole("button", { name: "提交资料并恢复执行" }).click();
+      const receipt = await submission;
+      assert.ok(receipt.ok(), await receipt.text());
+      const done = await review();
+      assert.equal(done.run.id, next);
+      const receiptPost = receipt.request();
+      const replay = await helper.request.post(receiptPost.url(), {
+        data: receiptPost.postDataJSON(),
+        headers: { "Idempotency-Key": receiptPost.headers()["idempotency-key"] },
+      });
+      assert.equal(replay.status(), 202);
+      assert.equal((await info()).revision, done.revision);
+      assert.deepEqual(
+        done.run.attempts.map((a) => a.step),
+        [1, 3],
+      );
+      assert.deepEqual(
+        [1, 2, 3].map((i) => done.artifacts.find((a) => a.ordinal === i).version),
+        [2, 1, 2],
+      );
+      assert.equal(
+        done.artifacts.find((a) => a.ordinal === 2).id,
+        initial.artifacts.find((a) => a.ordinal === 2).id,
+      );
+      assert.ok(done.artifacts.find((a) => a.ordinal === 1).body.includes("仅核对选中回执"));
+      const result = done.artifacts.find((a) => a.ordinal === 3);
+      assert.equal(result.feedback.find((f) => f.body === instruction).state, "verification");
+      await audit.goto(url);
+      await audit.getByText("v1 · 已退回（只读）").waitFor();
+      await audit.getByText(/历史退回意见 · 纸箱报价/).waitFor();
+      for (const tab of [owner, audit, supplier]) {
+        await tab.goto("/inbox");
+        await tab.waitForLoadState("networkidle");
+        await tab.close();
+      }
+      console.log("checked reviewer return, delegated resupply, scoped excerpt, two calls and sibling reuse");
+    }
     // Use a separate local TLS listener so a refusal is known to precede any submitted request.
     if (process.env.WORKBENCH_RETRY_PORT) {
       const { createServer } = await import("node:https");

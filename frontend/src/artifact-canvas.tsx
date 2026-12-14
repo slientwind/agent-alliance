@@ -1,3 +1,4 @@
+import { ReturnUpstream } from "./return-upstream";
 import { tableChanges } from "./table-changes";
 import { changedLines } from "./room-actions";
 import { blocksApproval } from "./feedback";
@@ -140,9 +141,11 @@ export function ArtifactCanvas({
       {current && project.stage === "review" && (project.canReviewContent ?? project.canReview) && !historyError &&
         (!artifact.approved || project.takeoverAssignment && artifact.needsTakeoverReview) &&
         !artifact.draftBlock && !hasSourceReview(artifact) && !artifact.feedback.some(blocksApproval) &&
+        <>
+        <ReturnUpstream key={version} project={project} artifact={artifact} refresh={refresh} close={close}/>
         <button data-action="approve" type="button" disabled={busy} onClick={() => perform(() => api(endpoint + "/review", "POST", {
           expected_version: artifact.version, assignment: project.takeoverAssignment || undefined,
-        }))}>审核通过 v{version}</button>}
+        }))}>审核通过 v{version}</button></>}
       <CanvasEdition key={version} endpoint={endpoint} version={version}
         current={current ? artifact : undefined} commentRevision={commentRevision + localComments} accessRevision={project.revision}
         user={user.id} participants={project.participants ?? []} focused={focused?.version === version ? focused.comment : undefined}

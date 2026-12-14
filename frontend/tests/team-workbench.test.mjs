@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { after, before, test } from "node:test";
 import { createServer } from "vite";
 
-let server, room, stats, diff, assets;
+let server, room, stats, diff, assets, returnChoices;
 before(async () => {
   server = await createServer({
     configFile: false,
@@ -12,6 +12,7 @@ before(async () => {
   diff = (await server.ssrLoadModule("/src/table-changes.ts")).tableChanges;
   room = await server.ssrLoadModule("/src/room-actions.ts");
   assets = await server.ssrLoadModule("/src/plan-assets.ts");
+  returnChoices = (await server.ssrLoadModule("/src/return-upstream.tsx")).returnChoices;
   stats = await server.ssrLoadModule("/src/team-metrics.ts");
 });
 after(async () => server.close());
@@ -387,4 +388,34 @@ test("inline changes do not flatten complex plans or leave active questions behi
     assert.equal(assets.inlineDraft(other), false);
   }
   assert.equal(assets.inlineDraft({ ...p, stepQuestions: [{ planVersion: 3 }] }), true);
+});
+
+test("resupply choices cover exactly the selected input and terminal summary", () => {
+  const p = basicPlan();
+  Object.assign(p, {
+    stage: "review",
+    canReviewContent: true,
+    run: { status: "completed", planVersion: p.planVersion },
+    participants: [
+      { id: "a", enabled: true, name: "许禾" },
+      { id: "b", enabled: false, name: "陈序" },
+    ],
+    stepCoordinators: [
+      { step: 1, member: "a" },
+      { step: 2, member: "b" },
+    ],
+  });
+  p.plan.nodes[2].dependsOn = [1, 2];
+  assert.deepEqual(returnChoices(p, 3), [{ step: 1, assignee: "a", name: "许禾" }]);
+  for (const extra of [
+    { canReviewContent: false },
+    { stage: "running" },
+    { run: { status: "completed", planVersion: 1 } },
+    { deliveryCoverage: {} },
+  ]) {
+    assert.deepEqual(returnChoices({ ...p, ...extra }, 3), []);
+  }
+  p.plan.nodes[1].dependsOn = [1];
+  assert.deepEqual(returnChoices(p, 3), []);
+  assert.deepEqual(returnChoices(p, 2), []);
 });

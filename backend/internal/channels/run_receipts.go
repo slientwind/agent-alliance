@@ -29,7 +29,7 @@ const eligibleReceiptSQL = `
  from runs r join projects p on (p.id,p.plan_version)=(r.project_id,r.plan_version)
  join current_source_receipt_requests cr on cr.run_id=r.id
  join project_members m on (m.project_id,m.member_id)=(p.id,r.actor)
- where r.actor=p.owner and r.app_id is null and task_receipt_allowed(r.id,cr.ordinal,$1)
+ where r.app_id is null and task_receipt_allowed(r.id,cr.ordinal,$1)
  and (cr.request_revision is not null or r.actor=$1)
  and not exists(select from lookup_question_availability q where (q.run_id,q.target)=(cr.run_id,cr.ordinal) and not q.usable)
  and ((cr.kind='lookup' and r.await_lookup_receipt) or (cr.kind='calculation' and r.await_calculation_receipt))`

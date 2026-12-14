@@ -90,6 +90,10 @@ func Collaborate(ctx workflow.Context, run string) error {
 	return errors.New("plan exceeded its maximum size")
 }
 
+// Recheck the authorizing reviewer's role for a branch return, including
+// checkpointed model replies after a worker restart.
+const executionGrantSQL = "select (" + identity.RunGrantSQL + ") and review_branch_allowed($1)"
+
 type Activities struct {
 	DispatchParallelism int
 	Catalog             resources.Catalog
@@ -208,13 +212,15 @@ func (a Activities) executeStep(ctx context.Context, step Step, mode turnMode) (
 		var stepDispatchWait bool
 		var scopedPreferences bool
 		var options planassets.Settings
+		var reviewInstruction string
 		err := tx.QueryRow(ctx, `select r.project_id,r.actor,n.agent_id,n.agent_revision,p.brief,r.status,r.max_calls,n.lookup_phase,r.await_calculation_receipt,r.await_lookup_receipt,
             exists(select from nodes next where n.lookup_phase='search' and (next.project_id,next.plan_version,next.ordinal)=(n.project_id,n.plan_version,n.ordinal+1) and next.lookup_phase='answer_calc'),
             exists(select from change_batches where run_id=r.id),n.selector,n.choice,r.plan_version,r.control_revision,r.service_id is null,r.step_tool_choice,r.bounded_upstream_context,r.step_dispatch_wait,
-            exists(select from plan_scoped_preferences p where (p.project_id,p.plan_version)=(r.project_id,r.plan_version)),`+runSkillTaskSQL+`, coalesce(opts.scenario,''),coalesce(opts.assets,'{}'::text[])
+            exists(select from plan_scoped_preferences p where (p.project_id,p.plan_version)=(r.project_id,r.plan_version)),`+runSkillTaskSQL+`, coalesce(opts.scenario,''),coalesce(opts.assets,'{}'::text[]),
+            coalesce((select f.body from review_branch_receipts b join feedback f on f.id=b.feedback_id where b.run_id=r.id),'')
             from runs r join plans p on(p.project_id,p.version)=(r.project_id,r.plan_version)
             left join collaboration_plan_assets opts on(opts.project_id,opts.plan_version)=(r.project_id,r.plan_version)
-            join effective_run_nodes n on n.run_id=r.id where r.id=$1 and n.ordinal=$2 for update of r`, step.Run, step.Ordinal).Scan(&d.project, &d.actor, &d.agent, &d.revision, &d.brief, &runState, &d.maximum, &d.lookupPhase, &d.awaitReceipt, &d.awaitLookupReceipt, &d.searchForCalculation, &d.change, &selector, &choice, &d.planVersion, &d.controlRevision, &d.memberDraft, &stepToolChoice, &boundedUpstream, &stepDispatchWait, &scopedPreferences, &d.skillTask, &options.Scenario, &options.Assets)
+            join effective_run_nodes n on n.run_id=r.id where r.id=$1 and n.ordinal=$2 for update of r`, step.Run, step.Ordinal).Scan(&d.project, &d.actor, &d.agent, &d.revision, &d.brief, &runState, &d.maximum, &d.lookupPhase, &d.awaitReceipt, &d.awaitLookupReceipt, &d.searchForCalculation, &d.change, &selector, &choice, &d.planVersion, &d.controlRevision, &d.memberDraft, &stepToolChoice, &boundedUpstream, &stepDispatchWait, &scopedPreferences, &d.skillTask, &options.Scenario, &options.Assets, &reviewInstruction)
 		if err != nil {
 			return err
 		}
@@ -336,12 +342,12 @@ func (a Activities) executeStep(ctx context.Context, step Step, mode turnMode) (
 			}
 		}
 		var validGrant bool
-		if err := tx.QueryRow(ctx, identity.RunGrantSQL, step.Run).Scan(&validGrant); err != nil {
+		if err := tx.QueryRow(ctx, executionGrantSQL, step.Run).Scan(&validGrant); err != nil {
 			return err
 		}
 		if !validGrant {
 			result.Wait = true
-			return setState(ctx, tx, step, d.project, "blocked", "delegation_expired", "应用或成员委托已失效")
+			return setState(ctx, tx, step, d.project, "blocked", "delegation_expired", "调用授权或审核职责已失效")
 		}
 		if err := tx.QueryRow(ctx, `select exists(select from project_members p join members u on u.id=p.member_id
             where p.project_id=$1 and p.member_id=$2 and u.enabled)`, d.project, d.actor).Scan(&validGrant); err != nil {
@@ -433,6 +439,12 @@ func (a Activities) executeStep(ctx context.Context, step Step, mode turnMode) (
 			rules, evidence := options.Context(d.brief, files)
 			prompt += rules
 			d.brief += evidence
+		}
+		if reviewInstruction != "" {
+			if _, err = tx.Exec(ctx, "set local alliance.review_return_worker='true'"); err != nil {
+				return err
+			}
+			d.brief += "\n审核人要求根据补交原件修订。修改意见如下。\n" + reviewInstruction
 		}
 		var requirements []evidenceRequirement
 		if m.Tool == nil {
@@ -1008,12 +1020,12 @@ func (a Activities) executeStep(ctx context.Context, step Step, mode turnMode) (
 			return nil
 		}
 		var grant bool
-		if err := tx.QueryRow(ctx, identity.RunGrantSQL, step.Run).Scan(&grant); err != nil {
+		if err := tx.QueryRow(ctx, executionGrantSQL, step.Run).Scan(&grant); err != nil {
 			return err
 		}
 		if !grant {
 			result.Wait = true
-			return setState(ctx, tx, step, d.project, "blocked", "delegation_expired", "提交成果前应用或成员委托已失效")
+			return setState(ctx, tx, step, d.project, "blocked", "delegation_expired", "提交成果前调用授权或审核职责已失效")
 		}
 		if streamText {
 			if err := tx.QueryRow(ctx, `select exists(select from project_members m join members u on u.id=m.member_id

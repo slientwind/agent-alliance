@@ -86,6 +86,7 @@ func (s Server) rebuildRuleBranch(w http.ResponseWriter, r *http.Request, member
 type branchSource struct {
 	project, state, team string
 	control, plan        int
+	returnStep           int
 }
 
 func lockBranchSource(ctx context.Context, tx pgx.Tx, run, actor string) (branchSource, error) {
@@ -158,6 +159,7 @@ func buildRuleBranchPreview(ctx context.Context, tx pgx.Tx, run, actor string, s
           union
           select o.ordinal from run_observations o where o.run_id=$1 and $5 and exists(
             select from working_preference_inputs(o.origin_run,o.ordinal,o.attempt_no) pin where not pin.usable)
+        union select $6::integer where $6>0
         ), affected(ordinal) as (
           select ordinal from roots
           union
@@ -177,7 +179,7 @@ func buildRuleBranchPreview(ctx context.Context, tx pgx.Tx, run, actor string, s
         left join run_candidate_artifacts committed on (committed.run_id,committed.ordinal)=(n.run_id,n.ordinal)
         left join run_artifact_slots slot on (slot.run_id,slot.ordinal)=(n.run_id,n.ordinal)
         left join artifacts artifact on artifact.id=slot.artifact_id
-        where n.run_id=$1 order by n.ordinal`, run, p.ID, source.plan, actor, preview.SkipUnavailablePreferences)
+        where n.run_id=$1 order by n.ordinal`, run, p.ID, source.plan, actor, preview.SkipUnavailablePreferences, source.returnStep)
 	if err != nil {
 		return preview, err
 	}
@@ -190,7 +192,7 @@ func buildRuleBranchPreview(ctx context.Context, tx pgx.Tx, run, actor string, s
 		if err := rows.Scan(&step.Step, &step.Name, &step.Mode, &step.Artifact, &step.Version, &step.OriginRun, &step.Attempt, &finished, &usable); err != nil {
 			return preview, err
 		}
-		if step.Mode == "reuse" && (!finished || !usable) {
+		if (step.Mode == "reuse" || source.returnStep > 0) && (!finished || !usable) {
 			return preview, web.Fail(409, "请先完成独立分支或核对其执行依据，再确认本次重做")
 		}
 		if step.Mode == "rebuild" {
@@ -285,6 +287,11 @@ func RebuildRuleBranch(ctx context.Context, tx pgx.Tx, run, actor, key string, i
 	if preview.Digest != in.Digest || preview.Calls != in.AuthorizeCalls {
 		return "", web.Fail(409, "执行依据、成果或待重做步骤已变化，请重新核对")
 	}
+	return startBranch(ctx, tx, run, actor, requestKey, sign, source, preview)
+}
+
+func startBranch(ctx context.Context, tx pgx.Tx, run, actor, requestKey string, sign []byte, source branchSource, preview RuleBranchPreview) (string, error) {
+	var next string
 	encoded, err := json.Marshal(preview)
 	if err != nil {
 		return "", err
@@ -292,10 +299,10 @@ func RebuildRuleBranch(ctx context.Context, tx pgx.Tx, run, actor, key string, i
 	if err := tx.QueryRow(ctx, `insert into runs(project_id,plan_version,actor,charge_team,request_key,request_hash,max_calls,
         app_id,delegated_by,service_id,service_version,await_lookup_receipt,await_calculation_receipt,
         step_remote_input,step_source_receipt,skip_unavailable_preferences)
-        select project_id,plan_version,actor,charge_team,$2,$3,max_calls,
+        select project_id,plan_version,$5,charge_team,$2,$3,max_calls,
         app_id,delegated_by,service_id,service_version,await_lookup_receipt,await_calculation_receipt,
         step_remote_input,step_source_receipt,$4
-        from runs where id=$1 returning id`, run, requestKey, sign, preview.SkipUnavailablePreferences).Scan(&next); err != nil {
+        from runs where id=$1 returning id`, run, requestKey, sign, preview.SkipUnavailablePreferences, actor).Scan(&next); err != nil {
 		return "", err
 	}
 	if _, err := tx.Exec(ctx, "insert into rule_branch_rebuilds(run_id,source_run,authorized_calls,preview) values($1,$2,$3,$4::jsonb)",
@@ -343,6 +350,9 @@ func RebuildRuleBranch(ctx context.Context, tx pgx.Tx, run, actor, key string, i
 	}
 	if _, err := tx.Exec(ctx, "insert into outbox(run_id) values($1)", next); err != nil {
 		return "", err
+	}
+	if source.returnStep > 0 {
+		return next, nil
 	}
 	if err := TouchRun(ctx, tx, next, source.project, "queued"); err != nil {
 		return "", err
