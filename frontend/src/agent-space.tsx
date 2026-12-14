@@ -3,6 +3,7 @@ import { Link, useSearchParams } from "react-router-dom";
 import { builtins } from "./plan-assets";
 import { workspacePages } from "./workspace-routes";
 
+const TeamCatalog = lazy(() => import("./team-catalog").then(({ TeamCatalog }) => ({ default: TeamCatalog })));
 const TeamAgents = lazy(() => import("./team-agent").then(({ TeamAgents }) => ({ default: TeamAgents })));
 const EcosystemMarket = lazy(() => import("./ecosystem-market").then(({ EcosystemMarket }) => ({ default: EcosystemMarket })));
 
@@ -18,7 +19,7 @@ export function AgentSpace({ directory, page, team, reviewSpace, refresh }: { re
       <Link to={`${base}?view=records`} aria-current={view === "records" ? "page" : undefined}>准入记录</Link>
       {page === "library" && <>
       <Link to={workspacePages.studio.path}>创作 Agent</Link>
-      <Link to={workspacePages.externalConnect.path}>接入外部 Agent</Link></>}
+      <Link to={workspacePages.externalConnect.path}>开发接入</Link></>}
     </nav>
     <Suspense fallback={<p role="status">正在加载能力目录…</p>}>
       {reviewSpace && refresh && view === "records" && <TeamAgents key={reviewSpace} space={reviewSpace} refresh={refresh} />}
@@ -29,7 +30,10 @@ export function AgentSpace({ directory, page, team, reviewSpace, refresh }: { re
         <ul>{builtins.filter(a => a.kind === (page === "tools" ? "工具" : "Skill")).map(a =>
           <li key={a.id}><strong>{a.name}</strong> <small>v1</small><p>{a.detail}</p></li>)}</ul>
       </section>}
-      <EcosystemMarket key={kind} kind={kind} view={view} />
+      {reviewSpace && <TeamCatalog key={[reviewSpace, kind, view].join("/")} space={reviewSpace} kind={kind} view={view} />}
+      {reviewSpace && view === "ecosystem"
+        ? <details><summary>企业目录及个人加载设置</summary><EcosystemMarket key={kind} kind={kind} view={view} /></details>
+        : <EcosystemMarket key={kind} kind={kind} view={view} />}
     </Suspense>
   </>;
 }

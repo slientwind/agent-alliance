@@ -242,6 +242,30 @@ try {
   await prefix("lib-allow:");
   await prefix("lib-detail:local-");
   await page.keyboard.press("Escape");
+  for (const kind of ["agents","tools","skills"]) {
+    await go(kind);
+    await click("lib-tab:1");
+    await prefix("lib-detail:up-");
+    await prefix("lib-request:");
+    await prefix("lib-detail:up-");
+    await page.getByText("待企业核验 · 暂不可执行").waitFor();
+    assert.equal(await page.locator('[data-act^="lib-review:"]').count(),0);
+    await page.keyboard.press("Escape");
+  }
+  await go("agents");
+  await click("lib-form:author");
+  await click("lib-prefill");
+  assert.ok((await page.inputValue("#assetForm [name=body]")).length>0);
+  await page.keyboard.press("Escape");
+  await click("lib-form:import");
+  await click("lib-submit");
+  await page.locator("#assetForm").waitFor();
+  for(const [field,value] of Object.entries({name:"候选服务",desc:"核对",body:"核对内容",license:"团队授权",url:"http://example.test"})){
+    await page.fill("#assetForm [name="+field+"]",value);
+  }
+  await click("lib-submit");
+  await page.locator("#assetForm").waitFor();
+  await page.keyboard.press("Escape");
   await go("admin/models");
   await click("mg-edit");
   const model = await page.inputValue("#routeForm [name=model]");

@@ -51,6 +51,8 @@
 - 迁移 [255](../backend/internal/database/schema/255_review_branch_receipts.sql) 将反馈、分支运行和步骤补件请求修订绑定。事务内写入退回意见、待办、通知与调度记录。等待时不调用模型。沿用原件选句与核对流程，派发及采纳答复时复查审核权限，旧 Worker 不可派发新型退回。只在受影响步骤写新版本，汇总产出后反馈进入复核，未重新审核不得交付。
 - 对于员工授权的只读查询，溯源元数据仅增加姓名、调用轮次和位置。请求 `GET /api/answers/{id}/business-excerpts/{turn}/{position}?version=…` 时校验当前答复版本、本人身份、项目成员关系、原授权实例、语义视图修订及成果分发权限。仅解密当次成功调用的已过滤结果，仅投影公开或内部视图允许的标量字段，最多 8 行。响应设置 `private, no-store`。拒绝跨人、错版或失效授权的请求，不重查业务系统。项目响应的 `activityReadable` 与进展接口共用审阅和追踪有效期判断。
 - 业务连接器可单独加载 `BUSINESS_CA_FILE`，继续校验证书和出站策略。撤销员工授权时在同一事务中写入非空审计详情。已撤销的授权不重复产生审计事件。
+- [迁移 257](../backend/internal/database/schema/257_team_catalog.sql) 记录团队、候选、版本、摘要、申请快照与处理人。`/api/spaces/{space}/catalog/{kind}` 支持查询、按版本申请和按记录 ID 决策。服务端从[随附元数据](../backend/internal/ecosystem/discovery.json)或非私有来源的已检查记录重建候选。相同申请只记录一次，摘要错配或阻断时拒绝。仅当前团队管理员可准入，需有效且摘要一致的企业核验包，撤回后读取时立即标记失效。随附快照不含执行物或服务凭据。
+- 目录点击「立即同步」复用企业管理员的扫描源、出站策略和手动扫描队列。只查询当前操作者的 `GET /api/admin/ecosystem/manual/{id}` 结果。失败或来源停用时保留旧快照，长任务在后台继续。
 - [迁移 256](../backend/internal/database/schema/256_team_agent_admission.sql) 冻结团队申请、草稿修订、文本执行版本与构建摘要。`POST /api/spaces/{space}/team-agents/{draft}` 校验本人草稿、当前团队和模型修订。同一草稿修订重放返回原申请，换模型冲突。独立生成文本 Agent，原始对话和 Studio 私有能力不会复制给它。
 - `GET /api/spaces/{space}/team-agents` 返回成员可见记录。管理员显式授权调用现有版本验证接口，通过后对 `/{agent}/decision` 提交摘要、试运行 ID 及已核对声明。事务内锁定成员和目标版本，验证最新有效证据属于决策者及对应构建，复用发布校验、发布历史和审计。原有发布入口也拒绝未获准版本。相同决定重放无副作用，退回、换人、换证据或改版后不能覆盖已有决定。团队准入不改变企业管理员身份和其他团队权限。
 - 迁移 [251](../backend/internal/database/schema/251_workspace_routing.sql) 在创建运行时记录空间配置修订、默认档主备候选和上限。额度快照供审计。模型网关在每次新预留时按当前上限、空间锁和北京时间自然月核对已结算与预留 Token，使用原结算与释放流程。企业撤销的候选不再调用。月度上限不覆盖另行配置的旧版 Agent 模型资源。

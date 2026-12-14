@@ -110,7 +110,17 @@ export function ExternalConnect({ teams, preferredTeam, refresh, openConversatio
     setStream(catalog.find(item => item.id === id)?.requiresStreaming ?? false);
   }
 
+  function validEndpoint() {
+    try {
+      const url = new URL(endpoint.trim());
+      if (url.protocol === "https:" && !url.username && !url.password && !url.hash) return true;
+    } catch { /* Show the same guidance for malformed addresses. */ }
+    setError("请填写不含账号、密码或片段的 HTTPS 地址。");
+    return false;
+  }
+
   function findCard() {
+    if (!validEndpoint()) return;
     return run(async () => {
       const found = await api<Card>("agents/cards/preview", "POST", { url: endpoint.trim() });
       setCard(found);
@@ -121,6 +131,7 @@ export function ExternalConnect({ teams, preferredTeam, refresh, openConversatio
 
   function saveConnection(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    if (!validEndpoint()) return;
     void run(async () => {
       const shared = { team: selectedTeam, key: credential };
       const result = provider === "a2a"

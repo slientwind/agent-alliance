@@ -1923,6 +1923,140 @@ try {
     assert.ok(finished.artifacts.some((a) => a.body.includes("已按团队核对要求执行")));
     console.log("checked team admission, exact version, non-admin denial, publication and execution");
   }
+  // Catalog snapshots and enterprise scans have independent permissions.
+  if (process.env.WORKBENCH_FIXTURE_ENDPOINT) {
+    const address = new URL(process.env.WORKBENCH_FIXTURE_ENDPOINT);
+    assert.equal(address.hostname, "127.0.0.1");
+    const sources = "/api/admin/ecosystem/sources";
+    const src = await admin.request.post(sources, {
+      data: {
+        name: "离线探测",
+        kind: "mcp_registry",
+        endpoint: address.origin + "/offline",
+        cron: "0 0 1 1 *",
+        timeZone: "UTC",
+        enabled: true,
+      },
+    });
+    assert.equal(src.status(), 201, await src.text());
+    const browserTab = await open(admin);
+    const outside = [];
+    browserTab.on("request", (request) => {
+      if (new URL(request.url()).origin !== new URL(baseURL).origin && request.url().startsWith("http"))
+        outside.push(new URL(request.url()).origin);
+    });
+    await browserTab.goto("/agents");
+    await browserTab.getByLabel("当前空间", { exact: true }).selectOption(team.id);
+    for (const [pageName, kind] of [
+      ["agents", "agent"],
+      ["tools", "mcp"],
+      ["skills", "skill"],
+    ]) {
+      const catalog = base + "/catalog/" + kind;
+      await browserTab.goto("/" + pageName + "?view=ecosystem");
+      const section = browserTab.getByRole("region", { name: "在线发现" });
+      const items = section.locator("article");
+      await items.first().waitFor();
+      const count = await items.count();
+      assert.ok(count >= 4);
+      const sync = section.getByRole("button", { name: "立即同步" });
+      await browserTab.waitForLoadState("networkidle");
+      const triggered =
+        kind === "mcp"
+          ? browserTab.waitForResponse((r) => r.url().endsWith("/scan") && r.request().method() === "POST")
+          : undefined;
+      await sync.click();
+      await section
+        .getByRole("status")
+        .filter({ hasText: kind === "mcp" ? /同步失败/ : /未配置/ })
+        .waitFor({ timeout: 18000 });
+      assert.equal(await items.count(), count);
+      if (triggered) {
+        const manual = await triggered;
+        assert.equal(manual.status(), 202);
+        const check = "/api/admin/ecosystem/manual/" + (await manual.json()).id;
+        assert.equal((await (await admin.request.get(check)).json()).status, "failed");
+        assert.equal((await helper.request.get(check)).status(), 403);
+        await capture(browserTab, "discover");
+      }
+      if (kind === "skill") {
+        await browserTab.setViewportSize({ width: 390, height: 844 });
+        assert.ok(await browserTab.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1));
+        await browserTab.setViewportSize({ width: 1440, height: 900 });
+      }
+      const created = browserTab.waitForResponse(
+        (r) => r.url().endsWith(catalog) && r.request().method() === "POST",
+      );
+      await items.filter({ hasText: "随附快照" }).first().getByRole("button", { name: "申请加入团队" }).click();
+      const receipt = await created;
+      assert.equal(receipt.status(), 201, await receipt.text());
+      const payload = receipt.request().postDataJSON();
+      const same = await helper.request.post(catalog, { data: payload });
+      assert.equal(same.status(), 200);
+      assert.deepEqual(await same.json(), await receipt.json());
+      assert.equal(
+        (await helper.request.post(catalog, { data: { ...payload, digest: "missing" } })).status(),
+        409,
+      );
+      await browserTab.waitForURL("**/" + pageName + "?view=records");
+      await browserTab.reload();
+      await browserTab.getByText("待企业核验 · 暂不可执行").waitFor();
+      const decide = catalog + "/" + (await receipt.json()).id;
+      const data = { digest: payload.digest, action: "approved", confirmed: true };
+      assert.equal((await helper.request.post(decide, { data })).status(), 403);
+      assert.equal((await admin.request.post(decide, { data })).status(), 409);
+      if (kind === "mcp") {
+        const read = async () => await (await helper.request.get(catalog)).json();
+        const verified = (await read()).items.find((x) => x.name === "库存列校验");
+        const approval = await admin.request.post("/api/admin/ecosystem/catalog/" + verified.id + "/approve", {
+          data: { expected: verified.digest },
+        });
+        assert.ok(approval.ok(), await approval.text());
+        const pkg = await approval.json();
+        const requested = await helper.request.post(catalog, {
+          data: { id: verified.id, digest: verified.digest },
+        });
+        assert.equal(requested.status(), 201);
+        await browserTab.reload();
+        const entry = browserTab.locator(".team-catalog article").filter({ hasText: "库存列校验" });
+        await entry.locator("summary").click();
+        const approve = entry.getByRole("button", { name: "准入此版本" });
+        assert.ok(await approve.isDisabled());
+        await entry.getByRole("checkbox").check();
+        await approve.click();
+        await entry.getByText(/团队已准入/).waitFor();
+        await browserTab.getByRole("link", { name: "团队可用" }).click();
+        await entry.waitFor();
+        const revoke = await admin.request.post("/api/admin/ecosystem/approved/" + pkg.id + "/revoke", {
+          data: { hash: pkg.hash },
+        });
+        assert.equal(revoke.status(), 204);
+        await browserTab.reload();
+        await browserTab.waitForLoadState("networkidle");
+        assert.equal(await entry.count(), 0);
+        assert.equal((await read()).records.find((x) => x.item.id === verified.id).state, "revoked");
+      }
+    }
+    await browserTab.goto("/agents");
+    await browserTab.getByRole("link", { name: "创作 Agent" }).click();
+    await browserTab.getByRole("button", { name: "创建助手", exact: true }).click();
+    await browserTab.getByRole("button", { name: "用大白话示例填充" }).click();
+    assert.match(await browserTab.getByLabel("构建需求").inputValue(), /含税单价、运费和交期/);
+    await browserTab.goto("/agents");
+    await browserTab.getByRole("link", { name: "开发接入" }).click();
+    await browserTab.getByRole("button", { name: "A2A", exact: true }).click();
+    await browserTab.getByRole("button", { name: "继续", exact: true }).click();
+    const card = browserTab.getByRole("button", { name: "读取 Agent Card" });
+    assert.ok(await card.isDisabled());
+    await browserTab.getByLabel("公开 Agent Card 地址").fill("bad-address");
+    await card.click();
+    await browserTab.getByRole("alert").filter({ hasText: "HTTPS 地址" }).waitFor();
+    assert.deepEqual(outside, []);
+    await browserTab.close();
+    console.log(
+      "checked three catalogs, offline recovery, team approvals, enterprise revocation and creation guidance",
+    );
+  }
   assert.deepEqual(errors, []);
 } finally {
   await browser.close();

@@ -1,0 +1,23 @@
+.team-catalog { margin-block: 1.3rem; }
+.team-catalog h2, .team-candidates :is(h3,p) { margin: 0; }
+.team-catalog > .row { align-items: center; flex-wrap: wrap; gap: .8rem; }
+.team-catalog > .row h2 { margin-right: auto; }
+.team-catalog button { display: inline-flex; align-items: center; gap: .45rem; }
+.team-catalog input[type=search] { width: min(100%, 32rem); }
+.team-candidates {
+  display: grid;
+  grid-template-columns: repeat(auto-fill,minmax(min(100%,19rem),1fr));
+  gap: .9rem;
+  margin-top: 1rem;
+}
+.team-candidates article {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: .65rem;
+  overflow-wrap: anywhere;
+}
+.team-candidates article > p { flex: 1; }
+.team-candidates small { color:var(--ink-muted); }
+.team-candidates details > * { margin-block: .4rem; }
+.team-candidates input[type=checkbox] { width: auto; margin-right: .4rem; }

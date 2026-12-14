@@ -271,6 +271,8 @@ export function StudioEditor({ id, back, use, team }: {
                 </article>)}
               </div>
               <form className="studio-form" onSubmit={chat}>
+                <button type="button" disabled={!!busy} onClick={() => setMessage(value =>
+                  (value ? value + "\n" : "") + "帮我做一个报价核对助手。先按供应商整理含税单价、运费和交期，再算到厂价。缺少的数据请单独列出，最后给我一张带出处的对比表。")}>用大白话示例填充</button>
                 <label>构建需求<textarea rows={3} maxLength={3500} value={message} onChange={event => setMessage(event.target.value)}
                   placeholder="例如：核对供应商报价，标出缺少有效期的条目" disabled={!!busy} required /></label>
                 <div className="studio-dropzone" onDragOver={event => event.preventDefault()} onDrop={event => {

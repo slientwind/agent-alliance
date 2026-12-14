@@ -81,7 +81,7 @@ export function EcosystemMarket({ kind, view = "ecosystem" }: { kind?: Entry["ki
   const visible = entries?.filter(item => (!kind || item.kind === kind) &&
     (view === "available" ? item.package && !item.retired : view === "records" ? item.request || item.package : true));
   return <section className="ecosystem-catalog" aria-label="生态发现市场">
-    <h2>{view === "available" ? "已准入资源" : view === "records" ? "准入记录" : "在线发现"}</h2>
+    <h2>{view === "available" ? "企业已准入资源" : view === "records" ? "企业准入记录" : "在线发现"}</h2>
     {scanError && <p role="status">{scanError}</p>}
     {scans.length > 0 && <section className="ecosystem-scan-status" aria-label="定期扫描状态">
       <ul>{scans.map(scan => <li key={scan.id}>

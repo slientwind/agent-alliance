@@ -1574,7 +1574,7 @@ function App() {
       )}
       {panel === "rules" && <TeamRules admin={user.role === "admin"} />}
       {panel === "prefs" && <Preferences agents={agents} />}
-      {(panel === "skills" || panel === "tools") && <AgentSpace page={panel} team={scope?.kind === "team"} />}
+      {(panel === "skills" || panel === "tools") && <AgentSpace page={panel} team={scope?.kind === "team"} reviewSpace={scope?.kind === "team" ? scope.id : undefined} />}
       {panel === "library" && (
         <AgentSpace page="library" reviewSpace={scope?.kind === "team" ? scope.id : undefined} refresh={catalog} directory={
           <Library

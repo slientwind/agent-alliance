@@ -226,7 +226,7 @@ setInterval(autoDiscover, 60000);
 function safeLink(url) {
   try {
     const u = new URL(url);
-    return ["http:", "https:"].includes(u.protocol)
+    return u.protocol === "https:" && !u.username && !u.password && !u.hash
       ? '<a href="' +
           esc(u.href) +
           '" rel="noopener noreferrer" target="_blank">查看来源 ↗</a>'
@@ -240,7 +240,9 @@ function showAsset(x) {
   let action = "";
   if (!x.status || x.status === "candidate" || x.status === "rejected")
     action = button("lib-request:" + x.id, "申请加入团队", "primary");
-  if (x.status === "pending" && manager())
+  if (x.status === "pending" && x.id.startsWith("up-"))
+    action = '<p class="footnote">待企业核验 · 暂不可执行</p>';
+  else if (x.status === "pending" && manager())
     action =
       button("lib-deny:" + x.id, "退回", "btn") +
       button("lib-review:" + x.id, "核对准入", "primary");
@@ -358,7 +360,7 @@ function libraryAction(act) {
       return;
     }
     if (values.url && !safeLink(values.url)) {
-      toast("请填写 HTTP 或 HTTPS 地址");
+      toast("请填写不含账号、密码或片段的 HTTPS 地址");
       return;
     }
     const entry = {
@@ -392,7 +394,7 @@ function libraryAction(act) {
     render();
     return;
   }
-  if (!manager() || x.status !== "pending") return;
+  if (!manager() || x.status !== "pending" || x.id.startsWith("up-")) return;
   const needsTrial = x.kind === "agents" && x.source === "团队创作";
   if (a === "lib-trial" && needsTrial) {
     const result = $("teamTrial");

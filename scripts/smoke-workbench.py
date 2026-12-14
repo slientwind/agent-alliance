@@ -231,6 +231,17 @@ def main():
                         "-U", "postgres"], check=True, text=True, input="""
 INSERT INTO kb_gap_clusters(space_id,topic_summary,terms,ask_count)
 SELECT id,'冬季冷链包装保温标准',ARRAY['冷链','包装'],6 FROM spaces WHERE kind='team';
+-- Previously reviewed metadata. The disabled source cannot initiate requests.
+WITH src AS (
+ INSERT INTO ecosystem_sources(name,kind,endpoint,cron,created_by,enabled)
+ SELECT '离线样本','mcp_registry','https://registry.example.test/tools','0 0 1 1 *',id,false
+ FROM members WHERE email='lin@example.test' RETURNING id
+), item AS (
+ INSERT INTO ecosystem_catalog(source_id,source_revision,upstream_key,upstream_version,upstream_digest,kind,name,description)
+ SELECT id,1,'team/catalog','1.0',repeat('b',64),'mcp','库存列校验','检查表格列名' FROM src RETURNING id
+)
+INSERT INTO ecosystem_candidate_reviews(catalog_id,status,report)
+SELECT id,'clean','{"status":"clean","license":"MIT"}'::jsonb FROM item;
 """)
         worker = start([folder / "worker"], folder, env)
         port = free_port()
