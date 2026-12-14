@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
+import { OfferAgent, type TeamOffer } from "./team-agent";
 import { ArrowLeft, FileText, Paperclip, X } from "lucide-react";
 import { api } from "./client";
 import type { ExternalAgent } from "./external-agents";
@@ -37,7 +38,8 @@ function Diff({ diff }: { diff: Refinement["diff"] }) {
   );
 }
 
-export function StudioEditor({ id, back, use }: {
+export function StudioEditor({ id, back, use, team }: {
+  team: TeamOffer;
   id: string;
   back: () => void;
   use: (assistant: PublishedAssistant) => void;
@@ -369,6 +371,7 @@ export function StudioEditor({ id, back, use }: {
       </div>
       <footer className="studio-publish" aria-label="发布范围">
         <div className="row">
+          {canPublish && <OfferAgent key={draft.id + "/" + draft.revision} team={team} draft={draft} busy={!!busy} />}
           {publishChoices.map(({ scope, label }) => <button key={scope} type="button" className={scope === "personal" ? "primary" : undefined}
             disabled={!!busy || !canPublish || (scope !== "personal" && (!currentTrial || !trialPassed || !sharedTargets))}
             onClick={() => publish(scope)}>{label}</button>)}

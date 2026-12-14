@@ -61,6 +61,8 @@ class Provider(http.server.BaseHTTPRequestHandler):
         if "千件总价" in str(request["messages"]):
             message = "报价明细\n\n|供应商|含税到厂价|千件总价|\n|---|---|---|\n|禾森包装|260|260000|\n|橙禾纸业|285|285000|"
         context = str(request["messages"])
+        if "交付前检查" in context and "核对数字、出处、格式和待确认项" in context:
+            message = "已按团队核对要求执行" + message
         if "到厂价核算 v1" in context and "报价单解析 v1" in context and "任务场景为采购比价" in context:
             message = "按采购口径核对" + message
         if ("缺少运费明细，请重传回执" in context and "纸箱运费合计123元。" in context

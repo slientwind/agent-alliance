@@ -586,7 +586,28 @@ try {
       const repeat = await admin.request.post("/api/studio/from-run", { data: { run: accepted.run.id } });
       assert.equal(repeat.status(), 200);
       assert.equal((await repeat.json()).id, page.url().split("/").at(-1));
-      console.log("checked reusable assistant draft");
+      const offer = page.getByRole("dialog", { name: "创作团队 Agent" });
+      await offer.getByText("执行步骤").waitFor();
+      assert.doesNotMatch(await offer.innerText(), /禾森包装|千件总价|橙禾纸业/);
+      await offer.getByLabel("分工使用的文本模型").selectOption({ label: "本地文本模型 · v1" });
+      await capture(page, "agent-offer");
+      const offered = page.waitForResponse(
+        (r) => r.url().includes("/team-agents/") && r.request().method() === "POST",
+      );
+      await offer.getByRole("button", { name: "提交团队准入" }).click();
+      const proposal = await offered;
+      assert.equal(proposal.status(), 201, await proposal.text());
+      const offerData = proposal.request().postDataJSON();
+      const offerReplay = await admin.request.post(proposal.url(), { data: offerData });
+      assert.equal(offerReplay.status(), 200);
+      assert.deepEqual(await offerReplay.json(), await proposal.json());
+      assert.equal((await helper.request.post(proposal.url(), { data: offerData })).status(), 404);
+      assert.equal(
+        (await admin.request.post(proposal.url(), { data: { ...offerData, expected: 99 } })).status(),
+        409,
+      );
+      await page.waitForURL(/agents\?view=records/);
+      console.log("checked reusable assistant draft and team submission");
     }
     console.log("checked plan versions, step deep link, cross-account reply");
   }
@@ -1811,6 +1832,96 @@ try {
     await tab.goto("/inbox");
     await tab.waitForLoadState("networkidle");
     await tab.close();
+  }
+  // Confirm the exact submitted version before making it selectable in a new plan.
+  if (process.env.WORKBENCH_TEST_WORKER) {
+    const queue = base + "/team-agents";
+    const records = await (await helper.request.get(queue)).json();
+    assert.equal(records.length, 1);
+    const item = records[0];
+    assert.equal(item.state, "pending");
+    assert.equal(item.canReview, false);
+    const decide = queue + "/" + item.id + "/decision";
+    const approve = { action: "approve", digest: item.digest, confirmed: true, trial: crypto.randomUUID() };
+    assert.equal((await helper.request.post(decide, { data: approve })).status(), 403);
+    assert.equal((await admin.request.post(decide, { data: { ...approve, confirmed: false } })).status(), 422);
+    assert.equal((await admin.request.post(decide, { data: { ...approve, digest: "wrong" } })).status(), 409);
+    assert.equal((await admin.request.post(decide, { data: approve })).status(), 409);
+    const listed = async () =>
+      (await (await admin.request.get("/api/agents")).json()).filter((a) => a.id === item.id);
+    assert.equal((await listed()).length, 0);
+    const recordsURL = "/agents?view=records";
+    const member = await open(helper);
+    await member.goto(recordsURL);
+    await member.getByLabel("当前空间", { exact: true }).selectOption(team.id);
+    await member.goto(recordsURL);
+    await member.setViewportSize({ width: 390, height: 844 });
+    await member.locator(".team-record summary").click();
+    assert.equal(await member.getByRole("button", { name: "核对准入" }).count(), 0);
+    assert.ok(await member.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1));
+    await member.close();
+    const director = await open(admin);
+    const plan = await open(admin);
+    await plan.goto(url);
+    const edit = plan.getByRole("button", { name: "微调分工", exact: true });
+    await edit.click();
+    const select = plan.locator(".coord-tweak").getByLabel("步骤 1 执行 Agent");
+    await select.waitFor();
+    const choice = select.locator("option").filter({ hasText: item.name });
+    assert.equal(await choice.count(), 0);
+    await director.goto(recordsURL);
+    await director.getByLabel("当前空间", { exact: true }).selectOption(team.id);
+    await director.goto(recordsURL);
+    await director.locator(".team-record summary").click();
+    const record = director.locator(".team-record");
+    await record.getByRole("button", { name: "核对准入" }).click();
+    const admit = record.getByRole("button", { name: "准入此版本" });
+    await admit.click();
+    await record
+      .getByRole("alert")
+      .filter({ hasText: /请先核对/ })
+      .waitFor();
+    await record.getByLabel("验证输入").fill("以样例核对两家报价");
+    await record.getByLabel("预期片段").fill("禾森包装");
+    await record.getByRole("button", { name: "授权一次模型调用并验证" }).click();
+    await record.getByText("验证通过", { exact: true }).waitFor({ timeout: 12000 });
+    assert.equal(
+      (await admin.request.post("/api/agents/" + item.id + "/publish", { data: { revision: 1 } })).status(),
+      409,
+    );
+    await record.getByLabel("已核对来源、许可与团队适用范围").check();
+    await director.setViewportSize({ width: 1440, height: 1380 });
+    await director.evaluate(() => window.scrollTo(0, 0));
+    await capture(director, "agent-admission");
+    const decided = director.waitForResponse((r) => r.url().endsWith(decide));
+    await admit.click();
+    const decision = await decided;
+    assert.equal(decision.status(), 204, decision.ok() ? "" : await decision.text());
+    await director.waitForURL("**/agents");
+    const payload = decision.request().postDataJSON();
+    assert.equal((await admin.request.post(decide, { data: payload })).status(), 204);
+    assert.equal(
+      (await admin.request.post(decide, { data: { ...payload, trial: crypto.randomUUID() } })).status(),
+      409,
+    );
+    assert.equal((await listed())[0].publishedReady, true);
+    await plan.reload();
+    await edit.click();
+    await choice.waitFor({ state: "attached" });
+    await select.selectOption(item.id + "/1");
+    await plan.getByRole("button", { name: "保存分工" }).click();
+    await select.waitFor({ state: "hidden" });
+    await plan.reload();
+    await plan.locator("#authorize-plan input[type=checkbox]").check();
+    const job = "/api/projects/" + url.split("/").at(-1);
+    const getPlan = async () => await (await admin.request.get(job)).json();
+    assert.equal((await getPlan()).plan.nodes[0].agent, item.id);
+    await plan.locator("#authorize-plan button.primary").click();
+    for (let i = 0; i < 60 && (await getPlan()).stage !== "review"; i++) await plan.waitForTimeout(350);
+    const finished = await getPlan();
+    assert.equal(finished.stage, "review");
+    assert.ok(finished.artifacts.some((a) => a.body.includes("已按团队核对要求执行")));
+    console.log("checked team admission, exact version, non-admin denial, publication and execution");
   }
   assert.deepEqual(errors, []);
 } finally {

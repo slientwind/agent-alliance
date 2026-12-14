@@ -3,9 +3,10 @@ import { Link, useSearchParams } from "react-router-dom";
 import { builtins } from "./plan-assets";
 import { workspacePages } from "./workspace-routes";
 
+const TeamAgents = lazy(() => import("./team-agent").then(({ TeamAgents }) => ({ default: TeamAgents })));
 const EcosystemMarket = lazy(() => import("./ecosystem-market").then(({ EcosystemMarket }) => ({ default: EcosystemMarket })));
 
-export function AgentSpace({ directory, page, team }: { team?: boolean; directory?: ReactNode; page: "library" | "skills" | "tools" }) {
+export function AgentSpace({ directory, page, team, reviewSpace, refresh }: { reviewSpace?: string; refresh?: () => Promise<void>; team?: boolean; directory?: ReactNode; page: "library" | "skills" | "tools" }) {
   const [params] = useSearchParams();
   const view = params.get("view") || "available";
   const kind = page === "library" ? "agent" : page === "skills" ? "skill" : "mcp";
@@ -20,6 +21,7 @@ export function AgentSpace({ directory, page, team }: { team?: boolean; director
       <Link to={workspacePages.externalConnect.path}>接入外部 Agent</Link></>}
     </nav>
     <Suspense fallback={<p role="status">正在加载能力目录…</p>}>
+      {reviewSpace && refresh && view === "records" && <TeamAgents key={reviewSpace} space={reviewSpace} refresh={refresh} />}
       {view === "available" && directory}
       {team && view === "available" && page !== "library" && <section className="wb-builtins" aria-label="内置只读能力">
         <h2>内置只读能力</h2>

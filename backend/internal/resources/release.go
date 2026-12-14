@@ -180,6 +180,13 @@ func requireFirstPublication(ctx context.Context, tx pgx.Tx, id string, revision
 }
 
 func (c Catalog) publishRevision(ctx context.Context, tx pgx.Tx, actor, id string, revision int, change publicationChange, seen builder.Selection) error {
+	var pending bool
+	if err := tx.QueryRow(ctx, `select exists(select from team_agent_admissions where agent_id=$1 and state<>'approved')`, id).Scan(&pending); err != nil {
+		return err
+	}
+	if pending {
+		return web.Fail(409, "请先由团队空间管理员在准入记录核对本版")
+	}
 	if err := guardReplacementPublication(ctx, tx, id, revision, change.modelRestore); err != nil {
 		return err
 	}

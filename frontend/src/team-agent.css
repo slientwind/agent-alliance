@@ -1,0 +1,30 @@
+.team-agent-modal {
+  width: min(580px, calc(100vw - 28px));
+  max-height: 86dvh;
+  overflow: auto;
+}
+.team-record {
+  max-width: 54rem;
+  margin-block: .75rem;
+  overflow-wrap: anywhere;
+}
+.team-record summary { cursor: pointer; font-weight: 600; }
+.team-record > .team-offer { margin-top: 1rem; }
+.team-offer {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: .85rem;
+  overflow-wrap: anywhere;
+}
+.team-offer :is(h2,p,ol,ul) { margin: .25rem 0; }
+.team-offer small { color: var(--ink-muted); }
+.team-offer label:not(.team-consent) { display: grid; gap: .4rem; }
+.team-offer :is(input,select) { min-width: 0; max-width: 100%; }
+.team-consent { display: flex; align-items: center; gap: .5rem; }
+.team-consent input { width: auto; }
+.team-instructions {
+  white-space: pre-wrap;
+  background: var(--bg-active);
+  padding: .8rem 1rem;
+  border-radius: .6rem;
+}

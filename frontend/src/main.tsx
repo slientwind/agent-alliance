@@ -1063,7 +1063,7 @@ function App() {
             drafts.current.delete(p.id);
             if (current.current === p.id) {
               setDraft("");
-              navigate("/agents/studio/" + encodeURIComponent(result.id));
+              navigate("/agents/studio/" + encodeURIComponent(result.id), { state: { teamOffer: true } });
             }
             return;
           }
@@ -1576,7 +1576,7 @@ function App() {
       {panel === "prefs" && <Preferences agents={agents} />}
       {(panel === "skills" || panel === "tools") && <AgentSpace page={panel} team={scope?.kind === "team"} />}
       {panel === "library" && (
-        <AgentSpace page="library" directory={
+        <AgentSpace page="library" reviewSpace={scope?.kind === "team" ? scope.id : undefined} refresh={catalog} directory={
           <Library
             useAgent={!current.current && !hasPicks && !busy ? a => chooseAgents([a], a.team) : undefined}
             teams={teams || []}
@@ -1590,7 +1590,7 @@ function App() {
       )}
       {panel === "studio" && (
         <Suspense fallback={<p role="status">正在加载构建器…</p>}>
-          <StudioWorkspace id={studioDraftFromPath(route.pathname)} teams={teams || []} preferredTeam={conversationTeam}
+          <StudioWorkspace team={{ space: scope, models }} id={studioDraftFromPath(route.pathname)} teams={teams || []} preferredTeam={conversationTeam}
             open={id => navigate(id ? "/agents/studio/" + encodeURIComponent(id) : "/agents/studio")}
             use={assistant => {
               pickAgents([]);

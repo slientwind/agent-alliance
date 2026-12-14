@@ -393,6 +393,15 @@ function libraryAction(act) {
     return;
   }
   if (!manager() || x.status !== "pending") return;
+  const needsTrial = x.kind === "agents" && x.source === "团队创作";
+  if (a === "lib-trial" && needsTrial) {
+    const result = $("teamTrial");
+    if (result && result.dataset.id === x.id) {
+      result.textContent = "验证通过 · 本版已按样例执行（演示）";
+      result.dataset.passed = "yes";
+    }
+    return;
+  }
   if (a === "lib-review") {
     modal(
       "核对资源准入",
@@ -400,6 +409,9 @@ function libraryAction(act) {
         pair("版本", esc(x.version)) +
         pair("授权依据", esc(x.license || "团队创作")) +
         (x.url ? pair("发布方", safeLink(x.url)) : "") +
+        (needsTrial ? pair("执行要求", esc(x.body)) +
+          '<div id="teamTrial" role="status" data-id="' + esc(x.id) + '">' +
+          button("lib-trial:" + x.id, "授权一次模型调用并验证（演示）", "btn") + "</div>" : "") +
         '<label class="inlinecheck"><input type="checkbox" id="admitCheck">已核对来源、许可与团队适用范围</label><p class="footnote">原型将此版本加入团队目录，仅保存元数据和说明。</p>',
       button("lib-allow:" + x.id, "准入此版本", "primary"),
     );
@@ -407,6 +419,11 @@ function libraryAction(act) {
   }
   if (a === "lib-allow" && !$("admitCheck")?.checked) {
     toast("请先核对来源和使用许可");
+    return;
+  }
+  if (a === "lib-allow" && needsTrial &&
+      ($("teamTrial")?.dataset.id !== x.id || $("teamTrial").dataset.passed !== "yes")) {
+    toast("请先验证本版并核对结果");
     return;
   }
   if (a === "lib-allow" || a === "lib-deny") {

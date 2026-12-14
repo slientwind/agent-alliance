@@ -63,6 +63,8 @@ func (c Catalog) Routes(m *http.ServeMux, s identity.Server) {
 	// read model tier readiness from llmgateway and never receive these bindings.
 	m.Handle("GET /api/resources", s.Protect(false, c.listLegacyModels))
 	m.Handle("POST /api/resources", s.Protect(true, c.saveLegacyModel))
+	m.Handle("GET /api/spaces/{space}/team-agents", s.Protect(false, c.teamAgents))
+	m.Handle("POST /api/spaces/{space}/team-agents/{agent}/decision", s.Protect(false, c.decideTeamAgent))
 	m.Handle("GET /api/agents", s.Protect(false, c.listAgents))
 	m.Handle("POST /api/agents", s.Protect(false, c.saveAgent))
 	m.Handle("POST /api/agents/{id}/validate", s.Protect(false, c.validate))
@@ -260,7 +262,8 @@ func (c Catalog) listAgents(w http.ResponseWriter, r *http.Request, u identity.M
  cross join lateral (select * from agent_revisions where agent_id=a.id order by revision desc limit 1) r
  left join model_revisions model on (model.resource_id,model.revision)=(r.resource_id,r.resource_revision)
  left join agent_revisions pub on (pub.agent_id,pub.revision)=(a.id,a.published_revision)
- where not a.disabled order by a.id`, u.ID)
+ where not a.disabled and not exists(select from team_agent_admissions x where x.agent_id=a.id and x.state<>'approved')
+ order by a.id`, u.ID)
 	if err != nil {
 		return err
 	}
@@ -540,6 +543,14 @@ func (c Catalog) validate(w http.ResponseWriter, r *http.Request, u identity.Mem
 		var locked int
 		if err := tx.QueryRow(ctx, `select r.revision from agent_revisions r join agents a on a.id=r.agent_id join team_members t on t.team_id=a.team_id where r.agent_id=$1 and r.revision=$2 and t.member_id=$3 for share of r`, id, in.Revision, u.ID).Scan(&locked); err != nil {
 			return err
+		}
+		var forbidden bool
+		if err := tx.QueryRow(ctx, `select exists(select from team_agent_admissions x where x.agent_id=$1 and x.state<>'approved'
+		 and (x.state<>'pending' or space_role(x.space_id,$2) is distinct from 'space_admin'))`, id, u.ID).Scan(&forbidden); err != nil {
+			return err
+		}
+		if forbidden {
+			return web.Fail(403, "仅团队空间管理员可试验待准入版本")
 		}
 		if in.AdmissionTest {
 			var allowed bool

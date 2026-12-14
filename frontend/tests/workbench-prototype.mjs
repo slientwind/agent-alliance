@@ -237,6 +237,11 @@ try {
   await prefix("lib-allow:");
   await page.check("#admitCheck");
   await prefix("lib-allow:");
+  await prefix("lib-trial:");
+  await page.getByText(/验证通过 · 本版/).waitFor();
+  await prefix("lib-allow:");
+  await prefix("lib-detail:local-");
+  await page.keyboard.press("Escape");
   await go("admin/models");
   await click("mg-edit");
   const model = await page.inputValue("#routeForm [name=model]");
