@@ -569,6 +569,7 @@ export type Project = Summary & {
   };
   messages: { seq: number; kind: string; body: string; authorName?: string; mine?: boolean }[];
   plan: null | {
+    options?: { scenario: string; assets: string[] } | null;
     rules: { revision: number; body: string | null; available: boolean; scoped?: boolean; steps?: number[] }[];
     brief: string;
     quote: {
@@ -591,6 +592,7 @@ export type Project = Summary & {
       outline?: boolean;
       vision?: boolean;
       editsImage?: boolean;
+      external?: boolean;
       lookupPhase?: "search" | "answer" | "answer_calc" | "review_evidence" | "synthesize" | "";
       toolChoice?: {
         selector: number;

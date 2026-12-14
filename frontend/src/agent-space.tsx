@@ -1,10 +1,11 @@
 import { lazy, Suspense, type ReactNode } from "react";
 import { Link, useSearchParams } from "react-router-dom";
+import { builtins } from "./plan-assets";
 import { workspacePages } from "./workspace-routes";
 
 const EcosystemMarket = lazy(() => import("./ecosystem-market").then(({ EcosystemMarket }) => ({ default: EcosystemMarket })));
 
-export function AgentSpace({ directory, page }: { directory?: ReactNode; page: "library" | "skills" | "tools" }) {
+export function AgentSpace({ directory, page, team }: { team?: boolean; directory?: ReactNode; page: "library" | "skills" | "tools" }) {
   const [params] = useSearchParams();
   const view = params.get("view") || "available";
   const kind = page === "library" ? "agent" : page === "skills" ? "skill" : "mcp";
@@ -20,6 +21,12 @@ export function AgentSpace({ directory, page }: { directory?: ReactNode; page: "
     </nav>
     <Suspense fallback={<p role="status">正在加载能力目录…</p>}>
       {view === "available" && directory}
+      {team && view === "available" && page !== "library" && <section className="wb-builtins" aria-label="内置只读能力">
+        <h2>内置只读能力</h2>
+        <p>在团队协作草案中打开「微调分工」，或发送「挂载{page === "tools" ? "报价单解析" : "到厂价核算"}」。仅使用本次任务的目标和已授权资料。</p>
+        <ul>{builtins.filter(a => a.kind === (page === "tools" ? "工具" : "Skill")).map(a =>
+          <li key={a.id}><strong>{a.name}</strong> <small>v1</small><p>{a.detail}</p></li>)}</ul>
+      </section>}
       <EcosystemMarket key={kind} kind={kind} view={view} />
     </Suspense>
   </>;

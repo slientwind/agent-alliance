@@ -138,7 +138,32 @@ try {
     await message("改为分头汇总");
     await page.getByRole("heading", { name: /分工方案草案.*分头汇总/ }).waitFor();
     assert.deepEqual((await state()).plan.nodes[2].dependsOn, [1, 2]);
+    await message("挂载报价单解析和到厂价核算");
+    await page
+      .getByLabel("方案能力")
+      .getByText(/报价单解析 v1、到厂价核算 v1/)
+      .waitFor();
     const initial = await state();
+    assert.deepEqual(initial.plan.options.assets, ["quote-parser@1", "landed-cost@1"]);
+    const edit = {
+      expected: initial.revision,
+      planVersion: initial.planVersion,
+      agents: initial.plan.nodes.map((n) => n.agent),
+      agentRevisions: initial.plan.nodes.map((n) => n.revision),
+      dependencies: initial.plan.nodes.map((n) => n.dependsOn),
+      options: initial.plan.options,
+    };
+    for (const other of [helper, reviewer])
+      assert.equal((await other.request.post(task + "/draft", { data: edit })).status(), 403);
+    const rejectEdit = async (change, status) =>
+      assert.equal((await admin.request.post(task + "/draft", { data: { ...edit, ...change } })).status(), status);
+    await rejectEdit({ expected: initial.revision - 1 }, 409);
+    await rejectEdit({ options: { scenario: "采购比价", assets: ["quote-parser@1", "unlisted@1"] } }, 422);
+    await rejectEdit(
+      { assignment: { step: 1, assignee: initial.owner, contentReviewer: crypto.randomUUID() } },
+      422,
+    );
+    assert.equal((await state()).revision, initial.revision);
     assert.deepEqual(
       initial.plan.nodes.map((n) => n.name),
       ["报价助手", "交期助手", "汇总助手"],
@@ -186,11 +211,19 @@ try {
     await tweak.click();
     const quick = page.locator(".coord-tweak");
     const heights = await quick
-      .locator("input,select")
+      .locator("input[type=date],select")
       .evaluateAll((els) => els.map((e) => e.getBoundingClientRect().height));
-    assert.deepEqual(heights, [34, 34, 34]);
+    assert.deepEqual(heights, Array(8).fill(34));
+    const first = quick.getByLabel("步骤 1 执行 Agent");
+    const inventory = await first.locator("option").filter({ hasText: "库存助手" }).getAttribute("value");
+    const original = await first.inputValue();
+    await first.selectOption(inventory);
+    await quick.getByLabel("任务场景").selectOption("库存核查");
+    await quick.getByLabel("依赖方式").selectOption("chain");
+    await quick.getByLabel(/报价单解析/).uncheck();
+    await quick.getByLabel(/库存只读视图/).check();
     await quick.locator("input[type=date]").fill("2026-12-06");
-    await quick.getByRole("button", { name: "保存职责" }).click();
+    await quick.getByRole("button", { name: "保存分工" }).click();
     await quick.waitFor({ state: "hidden" });
     await page.reload();
     await chips.getByText("2026-12-06").waitFor();
@@ -198,11 +231,51 @@ try {
     assert.equal(await quick.locator("input[type=date]").inputValue(), "2026-12-06");
     assert.equal(await quick.locator("[name=assignee]").inputValue(), idOf("许禾"));
     assert.equal(await quick.locator("[name=contentReviewer]").inputValue(), idOf("陈序"));
+    assert.equal(await quick.getByLabel("任务场景").inputValue(), "库存核查");
+    assert.equal(await quick.getByLabel("依赖方式").inputValue(), "chain");
+    assert.equal(await first.inputValue(), inventory);
+    assert.equal(await quick.getByLabel(/报价单解析/).isChecked(), false);
+    assert.equal(await quick.getByLabel(/库存只读视图/).isChecked(), true);
+    assert.deepEqual((await state()).plan.nodes[2].dependsOn, [2]);
+    await first.selectOption(original);
+    await quick.getByLabel("任务场景").selectOption("采购比价");
+    await quick.getByLabel("依赖方式").selectOption("merge");
+    await quick.getByLabel(/库存只读视图/).uncheck();
+    await quick.getByLabel(/报价单解析/).check();
+    await quick.getByRole("button", { name: "保存分工" }).click();
+    await quick.waitFor({ state: "hidden" });
+    const version = (number) =>
+      page
+        .locator(".coordination .board-heading small")
+        .filter({ hasText: "方案 v" + number })
+        .waitFor();
+    await version(6);
+    await message("取消挂载到厂价核算");
+    await version(7);
+    await message("挂载到厂价核算");
+    await version(8);
+    await page.reload();
+    await chips.getByText("2026-12-06").waitFor();
+    await tweak.click();
+    assert.equal(await first.inputValue(), original);
+    const resumed = await state();
+    assert.equal(resumed.planVersion, 8);
+    assert.deepEqual(resumed.plan.options, { scenario: "采购比价", assets: ["quote-parser@1", "landed-cost@1"] });
+    assert.deepEqual(resumed.plan.nodes, initial.plan.nodes);
+    assert.equal(resumed.stepCoordinators[0].member, idOf("许禾"));
+    await rejectEdit({}, 409);
+    console.log(
+      "checked asset pins, eight aligned draft controls, restore, rollback, stale versions and permissions",
+    );
     await page.getByRole("button", { name: "收起微调" }).click();
     for (const actor of [helper, reviewer]) {
       const current = await state();
       assert.equal(
-        (await actor.request.post(assign, { data: { ...payload, expected: current.revision } })).status(),
+        (
+          await actor.request.post(assign, {
+            data: { ...payload, planVersion: current.planVersion, expected: current.revision },
+          })
+        ).status(),
         403,
       );
       assert.equal(
@@ -264,9 +337,12 @@ try {
     await tweak.click();
     await quick.evaluate((el) => el.scrollIntoView({ block: "center", behavior: "instant" }));
     await capture(page, "roles-dark");
+    await page.setViewportSize({ width: 390, height: 844 });
+    assert.ok(await quick.evaluate((el) => el.scrollWidth <= el.clientWidth + 1));
+    await page.setViewportSize({ width: 1440, height: 900 });
     await page.getByRole("button", { name: "收起微调" }).click();
     await page.locator(".coord-map button").first().click();
-    await page.waitForURL(/plan=3&step=1/);
+    await page.waitForURL(/plan=8&step=1/);
     await page.reload();
     await page.locator("#coordination-step-detail").waitFor();
     await capture(page, "step-dark");
@@ -309,8 +385,14 @@ try {
       await page.locator("#authorize-plan button.primary").click();
       const accepted = await waitForState((p) => p.stage === "review", "三步执行");
       assert.equal(accepted.artifacts.length, 3);
+      assert.ok(accepted.artifacts.every((a) => a.body.includes("按采购口径核对")));
+      await rejectEdit({ expected: accepted.revision, planVersion: accepted.planVersion }, 409);
       assert.equal(
-        (await admin.request.post(assign, { data: { ...payload, expected: accepted.revision } })).status(),
+        (
+          await admin.request.post(assign, {
+            data: { ...payload, planVersion: accepted.planVersion, expected: accepted.revision },
+          })
+        ).status(),
         409,
       );
       assert.equal((await state()).revision, accepted.revision);
@@ -1003,6 +1085,12 @@ try {
       );
       if (overflow.some((n) => n > 1)) errors.push(path + " " + width + " overflow " + overflow.join(","));
       if (path === "/tools" || path === "/skills" || path === "/agents") {
+        if (path !== "/agents") {
+          const local = page.getByRole("region", { name: "内置只读能力" });
+          await local.getByText(path === "/tools" ? "报价单解析" : "到厂价核算", { exact: true }).waitFor();
+          assert.equal(await local.locator("li").count(), 2);
+          if (width === 1440) await capture(page, path.slice(1));
+        }
         for (const name of ["在线发现", "准入记录", "团队可用"])
           await page.getByRole("link", { name, exact: true }).click();
       }

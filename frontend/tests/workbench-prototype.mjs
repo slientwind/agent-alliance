@@ -102,6 +102,12 @@ try {
   const roles = page.locator("#card-plan .meta-chip b");
   assert.match(await page.innerText("#card-plan"), /报价单解析/);
   assert.match(await page.innerText("#card-plan"), /到厂价核算/);
+  await say("挂载库存只读视图和未知能力");
+  assert.doesNotMatch(await page.innerText("#card-plan"), /库存只读视图/);
+  await say("取消挂载到厂价核算");
+  assert.doesNotMatch(await page.innerText("#card-plan"), /到厂价核算/);
+  await say("挂载到厂价核算");
+  assert.match(await page.innerText("#card-plan"), /到厂价核算/);
   await say("把补件人改成林岚，审核人改成许禾");
   assert.deepEqual((await roles.allTextContents()).slice(0, 3), ["林岚", "许禾", "林岚"]);
   await say("把补件人改成许禾，审核人改成未知成员");

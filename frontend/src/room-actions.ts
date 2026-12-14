@@ -96,7 +96,7 @@ export function isPlanSuggestion(p: Project, actor: string, message: string) {
     p.collaboration &&
     actor !== p.owner &&
     ["brief", "plan"].includes(p.stage) &&
-    /^(?:请)?(?:把|将)?(?:第\s*[1-9]\d*\s*步的?)?(?:(?:补件人|协调人|(?:内容)?审核人)改|挂载|确认(?:分工并)?启动|(?:改为|改成|调整为)?(?:依次接力|分头汇总|独立分工))/.test(
+    /^(?:请)?(?:把|将)?(?:第\s*[1-9]\d*\s*步的?)?(?:(?:补件人|协调人|(?:内容)?审核人)改|挂载|卸载|取消挂载|确认(?:分工并)?启动|(?:改为|改成|调整为)?(?:依次接力|分头汇总|独立分工))/.test(
       message.trim(),
     )
   );

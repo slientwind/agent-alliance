@@ -1,7 +1,9 @@
 import { useRef, useState, type FormEvent } from "react";
 import { useSearchParams } from "react-router-dom";
 import { ArrowRight, Users, X } from "lucide-react";
-import { api, statusLabel, type Member, type Project } from "./client";
+import { DraftAssets, DraftFields } from "./draft-fields";
+import { builtins, formDraft, inlineDraft } from "./plan-assets";
+import { api, statusLabel, type Agent, type Member, type Project } from "./client";
 import type { Source } from "./knowledge";
 import { participantRole } from "./task-collaboration";
 import { receiptStep } from "./room-actions";
@@ -10,6 +12,8 @@ import { outputOperations } from "./output-operations";
 type Run = NonNullable<Project["run"]>;
 type Question = NonNullable<Project["stepQuestions"]>[number];
 type Props = {
+  agents: Agent[];
+  editing: boolean;
   project: Project;
   user: Member;
   sources: Source[];
@@ -247,6 +251,8 @@ function QuestionThread({
 
 export function CollaborationBoard({
   project: p,
+  agents,
+  editing,
   user,
   sources,
   openArtifact,
@@ -283,6 +289,7 @@ export function CollaborationBoard({
     p.participants.find((m) => m.id === id)?.name ?? "任务成员";
   const [tweaking, setTweaking] = useState(false);
   const draft = p.stage === "plan" && p.collaboration && nodes.length > 0;
+  const simple = draft && inlineDraft(p) && !editing;
   const supplier = p.stepCoordinators?.find((c) => c.step === (step || 1));
   const reviewers = p.participants.filter((m) => m.enabled && m.role === "reviewer");
   const reviewer = reviewers[0]?.id ?? (p.owner === p.reviewer ? p.owner : "");
@@ -411,9 +418,16 @@ export function CollaborationBoard({
     setNotice("");
     setBusy(true);
     try {
-      await api("projects/" + p.id + "/steps/" + action, "POST", body, {
-        "Idempotency-Key": pending.current.key,
-      });
+      const edit = quick && formDraft(p,data);
+      if (edit) {
+        const {step,contentReviewer,assignee,due}=body;
+        await api("projects/"+p.id+"/draft","POST",{...edit,assignment:{step,contentReviewer,assignee,due}});
+        if (params.has("step")) select();
+      } else {
+        await api("projects/" + p.id + "/steps/" + action, "POST", body, {
+          "Idempotency-Key": pending.current.key,
+        });
+      }
       await refresh();
       pending.current = null;
       if (action !== "assign") form.reset();
@@ -496,6 +510,11 @@ export function CollaborationBoard({
             {tweaking ? "收起微调" : "微调分工"}
           </button>
         : <button type="button" onClick={() => reveal("coordination-plan")}>微调分工</button>)}
+      {p.plan?.options && <div className="coord-roles" aria-label="方案能力">
+        <span>场景 <b>{p.plan.options.scenario}</b></span>
+        {!!p.plan.options.assets.length && <span>已挂载 <b>{p.plan.options.assets.map(id=>
+          (builtins.find(a=>a.id===id)?.name??id)+" v1").join("、")}</b></span>}
+      </div>}
       {draft && <>
         <div className="coord-roles" aria-label="当前分工">
           <span>第 {step || 1} 步补件人 <b>{member(supplier?.member ?? p.owner)}</b></span>
@@ -505,6 +524,7 @@ export function CollaborationBoard({
         {p.owner !== user.id ? <small>仅发起人可调整，等待{member(p.owner)}确认启动。你可以发消息提出建议。</small>
           : tweaking && <form key={[p.revision, step].join("/")} className="coord-tweak"
               aria-label="微调职责" onSubmit={(e) => formSubmit(e, "assign")}>
+            {simple && <DraftFields project={p} agents={agents}/>}
             <label>第 {step || 1} 步补件人
               <select name="assignee" defaultValue={supplier?.member ?? p.owner} required>
                 {p.participants.filter(m => m.enabled).map(m => <option key={m.id} value={m.id}>{m.name} · {participantRole(p, m)}</option>)}
@@ -518,7 +538,8 @@ export function CollaborationBoard({
               </select>
             </label>
             <label>截止日期<input name="deadline" type="date" defaultValue={date}/></label>
-            <div><button className="primary" disabled={busy}>保存职责</button>
+            {simple && <DraftAssets project={p}/>}
+            <div><button className="primary" disabled={busy || editing}>{simple ? "保存分工" : "保存职责"}</button>
               <button type="button" onClick={() => reveal("coordination-plan")}>编辑步骤与依赖</button>
             </div>
           </form>}

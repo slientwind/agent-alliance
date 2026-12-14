@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { after, before, test } from "node:test";
 import { createServer } from "vite";
 
-let server, room, stats, diff;
+let server, room, stats, diff, assets;
 before(async () => {
   server = await createServer({
     configFile: false,
@@ -11,6 +11,7 @@ before(async () => {
   });
   diff = (await server.ssrLoadModule("/src/table-changes.ts")).tableChanges;
   room = await server.ssrLoadModule("/src/room-actions.ts");
+  assets = await server.ssrLoadModule("/src/plan-assets.ts");
   stats = await server.ssrLoadModule("/src/team-metrics.ts");
 });
 after(async () => server.close());
@@ -314,4 +315,76 @@ test("receipt links resolve only the active run, step, request revision and curr
   assert.equal(resolve(), undefined);
   run.receiptRequests = [];
   assert.equal(resolve(), undefined);
+});
+
+function basicPlan() {
+  return {
+    collaboration: true,
+    stage: "plan",
+    revision: 15,
+    planVersion: 4,
+    plan: {
+      nodes: [[], [], [1]].map((dependsOn, index) => ({
+        dependsOn,
+        operation: "text",
+        agent: "a" + index,
+        revision: index + 1,
+      })),
+      options: { scenario: "采购比价", assets: ["quote-parser@1"] },
+    },
+  };
+}
+
+test("mount commands require exact names and do not partly apply invalid edits", () => {
+  const p = basicPlan();
+  assert.equal(assets.editCapabilities(p, "先不要挂载到厂价核算"), undefined);
+  assert.throws(() => assets.editCapabilities(p, "挂载到厂价核算和报价"), /未识别/);
+  assert.throws(() => assets.editCapabilities(p, "挂载报价单解析"), /已符合/);
+  const edit = assets.editCapabilities(p, "请挂载报价单解析和到厂价核算。");
+  assert.deepEqual(edit.options.assets, ["quote-parser@1", "landed-cost@1"]);
+  assert.deepEqual(edit.agentRevisions, [1, 2, 3]);
+  assert.deepEqual(assets.editCapabilities(p, "取消挂载报价单解析").options.assets, []);
+  assert.deepEqual(p.plan.options.assets, ["quote-parser@1"]);
+});
+
+test("inline edits keep custom edges and send both version checks", () => {
+  const p = basicPlan();
+  const form = new FormData();
+  form.set("scenario", "采购比价");
+  form.set("asset", "quote-parser@1");
+  form.set("arrangement", "custom");
+  assert.throws(() => assets.formDraft(p, form), /执行者/);
+  for (const n of p.plan.nodes) form.append("executor", n.agent + "/" + n.revision);
+  assert.equal(assets.formDraft(p, form), undefined);
+  form.set("scenario", "库存核查");
+  const edit = assets.formDraft(p, form);
+  assert.deepEqual(edit.dependencies, [[], [], [1]]);
+  assert.equal(edit.expected, 15);
+  assert.equal(edit.planVersion, 4);
+  form.set("arrangement", "chain");
+  assert.deepEqual(assets.formDraft(p, form).dependencies, [[], [1], [2]]);
+});
+
+test("inline changes do not flatten complex plans or leave active questions behind", () => {
+  const p = basicPlan();
+  for (const extra of [
+    { workflowTemplate: {} },
+    { deliveryCoverage: {} },
+    { stage: "review" },
+    { collaboration: false },
+    { stepQuestions: [{ planVersion: 4 }] },
+  ])
+    assert.throws(() => assets.draftRequest({ ...p, ...extra }));
+  for (const extra of [
+    { toolChoice: {} },
+    { operation: "xlsx" },
+    { external: true },
+    { lookupPhase: "search" },
+    { vision: true },
+  ]) {
+    const other = basicPlan();
+    Object.assign(other.plan.nodes[1], extra);
+    assert.equal(assets.inlineDraft(other), false);
+  }
+  assert.equal(assets.inlineDraft({ ...p, stepQuestions: [{ planVersion: 3 }] }), true);
 });

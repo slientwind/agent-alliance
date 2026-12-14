@@ -331,7 +331,7 @@ export function Work({
           </button>
         </article>;
       })}
-      {sharedTask && <CollaborationBoard recheckDispatch={recheckDispatch} dispatchBusy={busy} key={"board/" + p.id + "/" + p.planVersion} project={p} user={user} sources={sources}
+      {sharedTask && <CollaborationBoard agents={agents} editing={!!planDraft} recheckDispatch={recheckDispatch} dispatchBusy={busy} key={"board/" + p.id + "/" + p.planVersion} project={p} user={user} sources={sources}
         openArtifact={openArtifact} mayReviewArtifact={mayReviewArtifact} mayDeliver={mayDeliver} showPeople={() => showOptions("people")} refresh={refresh} />}
       {p.run && (p.run.draftAvailable || drafts.length > 0) && ["queued", "running", "reconcile"].includes(p.run.status) && (
         <LiveDrafts drafts={drafts} />

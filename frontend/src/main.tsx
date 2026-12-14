@@ -50,6 +50,7 @@ import {
   type HistoryView,
 } from "./conversation-history";
 import type { FeedbackDraft } from "./feedback";
+import { draftRequest, editCapabilities, inlineDraft } from "./plan-assets";
 import { arrangeDraft, assignCoordinator, isPlanSuggestion, questionFor, receiptStep, requestsCollaboration, upgradeRequest } from "./room-actions";
 import { currentPlan, type PlanDraft } from "./plan-editor";
 import type { RevisionDraft } from "./artifact-editor";
@@ -1078,6 +1079,17 @@ function App() {
             await refresh();
             return;
           }
+          if (/^(?:请)?(?:挂载|取消挂载|卸载)/.test(draft.trim())) {
+            if (p.owner !== user!.id || p.stage !== "plan") throw new Error("仅发起人可在草案中挂载能力。");
+            if (planDrafts[p.id]) throw new Error("请先保存或放弃当前的分工编辑。");
+            const edit = editCapabilities(p, draft);
+            if (!edit) throw new Error("请核对要挂载的能力名称。");
+            await api("projects/" + p.id + "/draft", "POST", edit);
+            drafts.current.delete(p.id);
+            if (current.current === p.id) setDraft("");
+            await refresh();
+            return;
+          }
           const assignment = assignCoordinator(p, user!.id, draft, selected);
           if (assignment) {
             if (planDrafts[p.id]) throw new Error("请先保存或放弃当前的分工编辑。");
@@ -1101,7 +1113,13 @@ function App() {
           if (p.owner === user!.id && ["brief", "plan"].includes(p.stage)) {
             const next = arrangeDraft(planDrafts[p.id] ?? currentPlan(p), draft);
             if (next) {
-              if (!planDrafts[p.id] && !p.stepCoordinators?.some(c => c.assigned || !!c.due) && !p.stepQuestions?.some(q=>!q.answer) && p.plan && !p.workflowTemplate && !p.deliveryCoverage && next.steps.every(s => !s.lookup)) {
+              if (!planDrafts[p.id] && inlineDraft(p)) {
+                await api("projects/" + p.id + "/draft", "POST", {
+                  ...draftRequest(p),
+                  dependencies: next.steps.map(s => s.inputs.map(key => next.steps.findIndex(parent => parent.key === key) + 1)),
+                });
+                await refresh();
+              } else if (!planDrafts[p.id] && !p.stepCoordinators?.some(c => c.assigned || !!c.due) && !p.stepQuestions?.some(q=>!q.answer) && p.plan && !p.workflowTemplate && !p.deliveryCoverage && next.steps.every(s => !s.lookup)) {
                 await api("projects/" + p.id + "/plan", "POST", {
                   expected: p.revision, brief: next.brief,
                   agents: next.steps.map(s => s.agent), agentRevisions: next.steps.map(s => s.revision),
@@ -1556,7 +1574,7 @@ function App() {
       )}
       {panel === "rules" && <TeamRules admin={user.role === "admin"} />}
       {panel === "prefs" && <Preferences agents={agents} />}
-      {(panel === "skills" || panel === "tools") && <AgentSpace page={panel} />}
+      {(panel === "skills" || panel === "tools") && <AgentSpace page={panel} team={scope?.kind === "team"} />}
       {panel === "library" && (
         <AgentSpace page="library" directory={
           <Library

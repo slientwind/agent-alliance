@@ -4,6 +4,7 @@ import (
 	"alliance/internal/database"
 	"alliance/internal/hotstream"
 	"alliance/internal/identity"
+	"alliance/internal/planassets"
 	"alliance/internal/resources"
 	"alliance/internal/web"
 	"context"
@@ -86,6 +87,7 @@ func (s Server) Routes(m *http.ServeMux, g identity.Server) {
 	actions := map[string]identity.Action{
 		"POST /api/projects/{id}/collaboration":                                        s.upgradeConversation,
 		"POST /api/projects/{id}/steps/read/{question}":                                s.readStepReply,
+		"POST /api/projects/{id}/draft":                                                s.editDraft,
 		"POST /api/projects/{id}/steps/ask":                                            s.stepAction("ask"),
 		"POST /api/projects/{id}/steps/assign":                                         s.stepAction("assign"),
 		"POST /api/projects/{id}/steps/answer/{question}":                              s.stepAction("answer"),
@@ -412,7 +414,7 @@ func (s Server) detail(w http.ResponseWriter, r *http.Request, u identity.Member
  where access.notes and artifact_comment_readable(c.id,$1)
  order by c.created_at desc,c.id desc limit 20) recent order by created_at,id),
  'messages',coalesce((select jsonb_agg(jsonb_build_object('seq',seq,'kind',m.kind,'authorName',case when m.kind='user' then (select display_name from members where id=m.author) end,'mine',coalesce(m.author=$1 and m.kind='user',false),'body',case when m.planning_request is null or planning_context_readable(m.planning_request,$1,current_rules=>false) then m.body else '此答复引用的对话、规则或资料已变化，或当前无权查看。请重新核对。' end) order by seq) from messages m where m.project_id=p.id),'[]'),
- 'plan',(select jsonb_build_object('brief',brief,'quote',`+planQuoteSQL+`,
+ 'plan',(select jsonb_build_object('brief',brief,'options',(select jsonb_build_object('scenario',o.scenario,'assets',o.assets) from collaboration_plan_assets o where(o.project_id,o.plan_version)=(p.id,p.plan_version)),'quote',`+planQuoteSQL+`,
  'sources',coalesce((select jsonb_agg(jsonb_strip_nulls(jsonb_build_object('id',ps.source_id,'version',ps.source_version,'receiptStep',ps.receipt_step,
  'picture',case when source_is_picture(sv.media_type) then true end)) order by coalesce(ps.picture_order,ps.receipt_order,0),ps.source_id)
  from plan_sources ps join source_versions sv on (sv.source_id,sv.version)=(ps.source_id,ps.source_version)
@@ -428,7 +430,7 @@ func (s Server) detail(w http.ResponseWriter, r *http.Request, u identity.Member
      and f.deleted_at is null and f.expires_at>statement_timestamp()
      and (f.revision,f.agent_scope) is not distinct from (pp.revision,pp.agent_scope) end)) order by pp.preference_id)
    from plan_bound_preferences pp join preferences f on f.id=pp.preference_id where pp.project_id=p.id and pp.plan_version=p.plan_version and f.member_id=$1),'[]'),
- 'nodes',coalesce((select jsonb_agg(jsonb_build_object('agent',n.agent_id,'name',a.name,'revision',n.agent_revision,'operation',agent_output_operation(a),'vision',agent_uses_picture(a) and not agent_edits_picture(a),'editsImage',agent_edits_picture(a),'outline',coalesce(a.tool @> '{"operation":"pptx","contract":"pptx-outline-v1"}'::jsonb,false),'lookupPhase',n.lookup_phase,'toolChoice',
+ 'nodes',coalesce((select jsonb_agg(jsonb_build_object('agent',n.agent_id,'name',a.name,'revision',n.agent_revision,'external',a.card is not null,'operation',agent_output_operation(a),'vision',agent_uses_picture(a) and not agent_edits_picture(a),'editsImage',agent_edits_picture(a),'outline',coalesce(a.tool @> '{"operation":"pptx","contract":"pptx-outline-v1"}'::jsonb,false),'lookupPhase',n.lookup_phase,'toolChoice',
  (select jsonb_build_object('selector',c.selector,'agent',v.agent_id,'name',v.name,'revision',v.revision,'primaryConfig',aggregate_scope(a.tool),'config',aggregate_scope(v.tool),
    'primaryRemote',a.card is not null,'alternativeRemote',v.card is not null,
    'selected',coalesce(pick.manual_choice,pick.choice),'manual',pick.manual_choice is not null,
@@ -681,6 +683,7 @@ type SourcePin struct {
 	Version int    `json:"version"`
 }
 type PlanInput struct {
+	options                *planassets.Settings
 	DeliveryContract       *DeliveryContract
 	ConfirmDeliveryChanges bool `json:",omitempty"`
 	ToolChoices            []ToolChoicePin
@@ -839,6 +842,9 @@ func savePlan(ctx context.Context, tx pgx.Tx, project, actor string, in PlanInpu
 	}
 	contract, err := workflowPlanDelivery(ctx, tx, p, ver, templateVersion, in)
 	if err != nil {
+		return err
+	}
+	if err := pinPlanAssets(ctx, tx, p.ID, ver, in.options); err != nil {
 		return err
 	}
 	if err := saveDeliveryContract(ctx, tx, p, ver, contract, nodes); err != nil {

@@ -9,6 +9,7 @@ import (
 	"alliance/internal/identity"
 	"alliance/internal/knowledge"
 	"alliance/internal/memory"
+	"alliance/internal/planassets"
 	"alliance/internal/policy"
 	"alliance/internal/projects"
 	"alliance/internal/resources"
@@ -206,12 +207,14 @@ func (a Activities) executeStep(ctx context.Context, step Step, mode turnMode) (
 		var boundedUpstream bool
 		var stepDispatchWait bool
 		var scopedPreferences bool
+		var options planassets.Settings
 		err := tx.QueryRow(ctx, `select r.project_id,r.actor,n.agent_id,n.agent_revision,p.brief,r.status,r.max_calls,n.lookup_phase,r.await_calculation_receipt,r.await_lookup_receipt,
             exists(select from nodes next where n.lookup_phase='search' and (next.project_id,next.plan_version,next.ordinal)=(n.project_id,n.plan_version,n.ordinal+1) and next.lookup_phase='answer_calc'),
             exists(select from change_batches where run_id=r.id),n.selector,n.choice,r.plan_version,r.control_revision,r.service_id is null,r.step_tool_choice,r.bounded_upstream_context,r.step_dispatch_wait,
-            exists(select from plan_scoped_preferences p where (p.project_id,p.plan_version)=(r.project_id,r.plan_version)),`+runSkillTaskSQL+`
+            exists(select from plan_scoped_preferences p where (p.project_id,p.plan_version)=(r.project_id,r.plan_version)),`+runSkillTaskSQL+`, coalesce(opts.scenario,''),coalesce(opts.assets,'{}'::text[])
             from runs r join plans p on(p.project_id,p.version)=(r.project_id,r.plan_version)
-            join effective_run_nodes n on n.run_id=r.id where r.id=$1 and n.ordinal=$2 for update of r`, step.Run, step.Ordinal).Scan(&d.project, &d.actor, &d.agent, &d.revision, &d.brief, &runState, &d.maximum, &d.lookupPhase, &d.awaitReceipt, &d.awaitLookupReceipt, &d.searchForCalculation, &d.change, &selector, &choice, &d.planVersion, &d.controlRevision, &d.memberDraft, &stepToolChoice, &boundedUpstream, &stepDispatchWait, &scopedPreferences, &d.skillTask)
+            left join collaboration_plan_assets opts on(opts.project_id,opts.plan_version)=(r.project_id,r.plan_version)
+            join effective_run_nodes n on n.run_id=r.id where r.id=$1 and n.ordinal=$2 for update of r`, step.Run, step.Ordinal).Scan(&d.project, &d.actor, &d.agent, &d.revision, &d.brief, &runState, &d.maximum, &d.lookupPhase, &d.awaitReceipt, &d.awaitLookupReceipt, &d.searchForCalculation, &d.change, &selector, &choice, &d.planVersion, &d.controlRevision, &d.memberDraft, &stepToolChoice, &boundedUpstream, &stepDispatchWait, &scopedPreferences, &d.skillTask, &options.Scenario, &options.Assets)
 		if err != nil {
 			return err
 		}
@@ -419,6 +422,18 @@ func (a Activities) executeStep(ctx context.Context, step Step, mode turnMode) (
 			}
 		}
 		planBrief := d.brief
+		if options.Scenario != "" {
+			if options.Validate() != nil || m.External || m.Tool != nil || m.OutputOperation != "text" || d.lookupPhase != "" || d.routing.target != 0 {
+				result.Wait = true
+				return setState(ctx, tx, step, d.project, "blocked", "input_changed", "请核对本版方案的挂载能力和执行步骤。")
+			}
+			if _, err = tx.Exec(ctx, "set local alliance.plan_assets_worker='true'"); err != nil {
+				return err
+			}
+			rules, evidence := options.Context(d.brief, files)
+			prompt += rules
+			d.brief += evidence
+		}
 		var requirements []evidenceRequirement
 		if m.Tool == nil {
 			requirements, err = readEvidenceRequirements(ctx, tx, step, d)

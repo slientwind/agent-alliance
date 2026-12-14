@@ -28,6 +28,8 @@ class Provider(http.server.BaseHTTPRequestHandler):
         if "千件总价" in str(request["messages"]):
             message = "报价明细\n\n|供应商|含税到厂价|千件总价|\n|---|---|---|\n|禾森包装|260|260000|\n|橙禾纸业|285|285000|"
         context = str(request["messages"])
+        if "到厂价核算 v1" in context and "报价单解析 v1" in context and "任务场景为采购比价" in context:
+            message = "按采购口径核对" + message
         if "核对临时补货计划" in context:
             if request["model"] == "主用":
                 self.send_error(503)

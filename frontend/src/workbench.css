@@ -778,7 +778,7 @@
   font-size: .82rem;
   min-width: 0;
 }
-.coord-tweak :is(select, input) {
+.coord-tweak :is(select, input[type="date"]) {
   height: 34px;
   padding: 0 8px;
   font-size: .86rem;
@@ -789,8 +789,34 @@
   flex-wrap: wrap;
   gap: 8px;
 }
+.coord-tweak > .draft-fields {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(170px, 100%), 1fr));
+  align-items: end;
+}
+.coord-tweak select {
+  min-width: 0;
+  width: 100%;
+  text-overflow: ellipsis;
+}
+.coord-tweak .draft-assets input[type="checkbox"] {
+  width: 16px;
+  height: 16px;
+  margin: 0;
+  accent-color: var(--brand);
+}
+.coord-tweak .draft-assets label {
+  white-space: nowrap;
+  margin-right: 10px;
+  display: flex;
+  align-items: center;
+  gap: 5px;
+}
+.coord-tweak .draft-assets small {
+  flex-basis: 100%;
+}
 @media (max-width: 680px) {
-  .coord-tweak :is(select, input) {
+  .coord-tweak :is(select, input[type="date"]) {
     height: 42px;
   }
 }
@@ -896,4 +922,32 @@
 .wb-thread-note div {
   white-space: pre-wrap;
   overflow-wrap: anywhere;
+}
+
+.wb-builtins {
+  margin: 18px 0;
+}
+.wb-builtins h2 {
+  font-size: 17px;
+}
+.wb-builtins p {
+  color: var(--secondary);
+  font-size: 13px;
+  margin: 6px 0;
+  line-height: 1.6;
+}
+.wb-builtins ul {
+  padding: 0;
+  list-style: none;
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(270px, 100%), 1fr));
+  gap: 12px;
+}
+.wb-builtins li {
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  padding: 14px 16px;
+}
+.wb-builtins small {
+  color: var(--brand);
 }

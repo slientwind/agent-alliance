@@ -1425,26 +1425,34 @@ function handleConversationalMessage(t, text) {
         updates.push((key === "supplier" ? "补件人" : "内容审核人") + "已调整为 " + people[idx]);
       });
     }
-    if (/依次|接力|串行/.test(text)) {
+    const command = /^(?:请)?(挂载|取消挂载|卸载)\s*(.*?)[。！!]?$/.exec(text.trim());
+    if (command) {
+      const choices = [...enabledAssets("tools"), ...enabledAssets("skills")];
+      const ids = new Set(t.assets || []);
+      for (const term of command[2].split(/\s*(?:和|、|与|，|,)\s*/)) {
+        const matches = choices.filter((x) => x.name === term);
+        if (matches.length !== 1) {
+          pushThread(t, {
+            kind: "coordinator",
+            actor: "协调者",
+            text: "未识别全部工具或 Skill，分工未更改。请在微调分工中选择可用能力。",
+          });
+          changed(t, "保留当前分工");
+          return;
+        }
+        if (command[1] === "挂载") ids.add(matches[0].id);
+        else ids.delete(matches[0].id);
+      }
+      t.assets = [...ids];
+      updates.push("当前已挂载工具与 Skill 共 " + ids.size + " 项");
+    } else if (/依次|接力|串行/.test(text)) {
       t.mode = 1;
       updates.push("依赖方式已改为「依次接力」");
     } else if (/并行|分头|汇总/.test(text)) {
       t.mode = 0;
       updates.push("依赖方式已改为「分头处理后汇总」");
     }
-    if (/挂载|报价单解析|到厂价|库存只读|月报复核/.test(text)) {
-      const allAssets = [...enabledAssets("tools"), ...enabledAssets("skills")];
-      const matched = allAssets.filter(
-        (x) => text.includes(x.name) || (/报价/.test(text) && x.name.includes("报价")) || (/到厂价/.test(text) && x.name.includes("到厂价")),
-      );
-      const ids = new Set(t.assets || []);
-      (matched.length ? matched : allAssets.slice(0, 2)).forEach((x) =>
-        ids.add(x.id),
-      );
-      t.assets = [...ids];
-      updates.push("已自动挂载工具与 Skill（共 " + ids.size + " 项）");
-    }
-    if (/确认分工|开始执行|启动|就这样/.test(text)) {
+    if (!command && /确认分工|开始执行|启动|就这样/.test(text)) {
       launchDraftTask(t);
       return;
     }

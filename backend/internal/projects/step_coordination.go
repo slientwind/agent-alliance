@@ -140,8 +140,7 @@ func (s Server) editStep(w http.ResponseWriter, r *http.Request, u identity.Memb
 					}
 					activity = "已确认分工，补件人 " + name + "，内容审核 " + reviewer
 				}
-				_, err = tx.Exec(ctx, `insert into task_step_assignments(project_id,plan_version,ordinal,member_id,due_at) values($1,$2,$3,$4,$5)
-       on conflict(project_id,plan_version,ordinal) do update set member_id=excluded.member_id,due_at=excluded.due_at`, p.ID, in.PlanVersion, in.Step, in.Assignee, in.Due)
+				err = saveAssignment(ctx, tx, p.ID, in.PlanVersion, in.Step, in.Assignee, in.Due)
 			} else {
 				if in.Question == "" || utf8.RuneCountInString(in.Question) > 1000 || in.Assignee == u.ID {
 					return web.Fail(422, "请指定同事并填写 1 到 1000 字的问题")
