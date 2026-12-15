@@ -4,7 +4,7 @@ import { outputOperations } from "./output-operations";
 import { useEffect, useState, type FormEvent } from "react";
 import { Plus, X } from "lucide-react";
 import { api, RequestError, statusLabel, type Project } from "./client";
-import { encodeAttachment, isPictureName, pictureExtensions } from "./attachment-data";
+import { encodeAttachment, isPictureName, pictureExtensions, pictureLimitError } from "./attachment-data";
 import { ServiceDeliverySummary, type ServiceDeliveryContract } from "./service-delivery";
 
 export type PublishedService = {
@@ -88,20 +88,16 @@ const fileExtension = (name: string) => name.slice(name.lastIndexOf(".")).toLowe
 
 function validateFiles(files: File[], formats: string[]) {
   if (files.length > 20) return "一次最多附 20 份资料。";
-  let textBytes = 0, originalBytes = 0, pictures = 0, pictureBytes = 0;
+  let textBytes = 0, originalBytes = 0;
   for (const file of files) {
     const ext = fileExtension(file.name);
     if (!formats.includes(ext)) return `此服务不读取 ${file.name} 的文件格式。`;
     if (!file.size) return `请提供非空资料 ${file.name}。`;
     originalBytes += file.size;
     if (textFormats.includes(ext)) textBytes += file.size;
-    if (isPictureName(file.name)) {
-      if (file.size > 3 * 1024 * 1024) return `图片 ${file.name} 超过 3 MiB。`;
-      pictureBytes += file.size;
-      pictures++;
-    }
   }
-  if (pictures > 4 || pictureBytes > 6 * 1024 * 1024) return "一次最多附 4 张图片，合计最多 6 MiB。";
+  const problem = pictureLimitError(files);
+  if (problem) return problem;
   if (originalBytes > 8 * 1024 * 1024) return "资料原件合计最多 8 MiB。";
   if (textBytes > 96 * 1024) return "文本文件合计最多 96 KiB。";
   return "";

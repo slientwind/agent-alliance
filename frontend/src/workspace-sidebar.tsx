@@ -112,7 +112,7 @@ export function WorkspaceSidebar(props: Props) {
     ],
   ] as const;
   const rail = (
-    <aside className="workspace-rail" aria-label="工作区导航">
+    <aside id="workspace-rail" className="workspace-rail" aria-label="工作区导航">
       <div className="rail-brand">
         <img alt="" width="28" src={mark} />
         <strong className="rail-label">Agent Alliance</strong>
@@ -222,6 +222,8 @@ export function WorkspaceSidebar(props: Props) {
           type="button"
           className="rail-icon wb-desktop"
           aria-label={collapsed ? "展开侧栏" : "折叠侧栏"}
+          aria-controls="workspace-rail"
+          aria-expanded={!collapsed}
           onClick={toggle}
         >
           <PanelLeft />

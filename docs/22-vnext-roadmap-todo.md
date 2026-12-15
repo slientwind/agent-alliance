@@ -6,6 +6,14 @@
 
 目标真源：[文档总索引](README.md) · [vNext 产品方案](18-vnext-product-ia.md) · [专项调研增补](19-vnext-research-addendum.md) · [技术架构演进](20-vnext-technical-architecture.md) · [交互视觉规范](21-vnext-uiux-spec.md) · [团队工作台](../design-lab/workbench/index.html#home)
 
+## 全功能浏览器验收待决项
+
+[2026 年 12 月 15 日复测](27-browser-acceptance.md)保留以下未通过项，后续按原用例逐条复验。
+
+- [ ] TC-043 确认跨团队只读借用的源授权、目标项目、行权限与撤销规则。
+- [ ] TC-067 区分投递次数、不同事件合并数与人工审批完成时点。
+- [ ] TC-072 确认团队模型月度追加的审批权、预算层级和生效周期。
+
 ## 团队工作台落地清单
 
 [WB 原型走查](23-vnext-browser-test-plan.md#团队工作台原型走查)验证设计。下列事项按正式应用与服务联调结果验收，原有模块完成记录不能代替这些检查。

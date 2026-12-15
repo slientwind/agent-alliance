@@ -56,7 +56,7 @@ import { currentPlan, type PlanDraft } from "./plan-editor";
 import type { RevisionDraft } from "./artifact-editor";
 import { AgentPicker } from "./agent-picker";
 import { recommendedAgents, suggestTeamPlan } from "./capability-match";
-import { isPictureName } from "./attachment-data";
+import { isPictureName, pictureLimitError } from "./attachment-data";
 import { BudgetPanel } from "./budget";
 import { ProjectAgentGrants } from "./project-agent-grants";
 import { TracePolicies } from "./trace-policy";
@@ -454,6 +454,10 @@ function App() {
           error instanceof RequestError &&
           [401, 403, 404].includes(error.status)
         ) {
+          // Invalidate the old scope before mounting the home summary. Team
+          // membership may have been revoked while this project was open.
+          setSpaces([]);
+          setSpace("");
           leaveProject(id);
           if (error.status === 401) resetSession();
         }
@@ -689,6 +693,9 @@ function App() {
   const selectRef = useRef(select);
   selectRef.current = select;
   useEffect(() => {
+    // BrowserRouter can still expose the previous route for one render
+    // after a denied deep link was replaced. Never reopen that project.
+    if (route.pathname !== window.location.pathname || route.hash !== window.location.hash) return;
     const path = route.pathname.replace(/\/+$/, "");
     const id = projectFromPath(route.pathname, route.hash);
     if (loading || !user || (path !== "/chat" && !id) || id === current.current) return;
@@ -1850,9 +1857,13 @@ function App() {
               sendDisabled={busy || invalidSearch || invalidExternal || invalidStudio || (!p && (!canCreate || !selectedTeamsAvailable)) ||
                 !(draft.trim() || (p && hasFiles)) || (!!current.current && !p)}
               send={() => void send()}
-              addFiles={added => keepFiles(current.current, [
-                ...files, ...added.map(file => ({ file, key: crypto.randomUUID() })),
-              ])}
+              addFiles={added => {
+                const problem = pictureLimitError([...files.map(item => item.file), ...added]);
+                setErr(problem);
+                if (!problem) keepFiles(current.current, [
+                  ...files, ...added.map(file => ({ file, key: crypto.randomUUID() })),
+                ]);
+              }}
               removeFile={key => keepFiles(current.current, files.filter(item => item.key !== key))}
             >
               {p?.collaboration && !!p.plan?.nodes.length && <small>

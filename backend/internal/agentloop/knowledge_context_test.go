@@ -163,6 +163,33 @@ func TestGeneralKnowledgeRechecksACLAndProtectsProviderContext(t *testing.T) {
 	if err != nil || status != "completed" || !strings.Contains(reply, email) || !owner || colleagueRead || !strings.Contains(citations, `"page": 4`) {
 		t.Fatalf("invalid protected knowledge reply: %s %q %t %t %s %v, gateway=%v", status, reply, owner, colleagueRead, citations, err, gatewayErr)
 	}
+	// Rechecking pins must fail closed on a missing chunk or a lapsed document,
+	// even when other documents in the same space remain searchable.
+	tx, err := db.Begin(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer tx.Rollback(ctx)
+	for _, tc := range []struct {
+		query string
+		want  bool
+	}{
+		{"update kb_documents set effective_until=current_date-1 where id=$1", false},
+		{"update kb_documents set effective_until=null,doc_status='deprecated' where id=$1", false},
+		{"update kb_documents set doc_status='active' where id=$1", true},
+		{"delete from kb_chunks where document_id=$1", false},
+	} {
+		if _, err := tx.Exec(ctx, tc.query, document); err != nil {
+			t.Fatal(err)
+		}
+		var visible bool
+		if err := tx.QueryRow(ctx, "select kb_document_evidence_readable($1,$2)", validRun, actor).Scan(&visible); err != nil || visible != tc.want {
+			t.Fatalf("pinned visibility after %s: %v %v", tc.query, visible, err)
+		}
+	}
+	if err := tx.Rollback(ctx); err != nil {
+		t.Fatal(err)
+	}
 	revoke = true
 	revokedRun := start()
 	if next, err := a.AdvanceTurn(ctx, TurnRef{RunID: revokedRun, Turn: 1}); err != nil || !next.Done {

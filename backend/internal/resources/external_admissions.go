@@ -24,14 +24,18 @@ func (c Catalog) externalAdmissions(w http.ResponseWriter, r *http.Request, acto
 	  select jsonb_build_object('id',q.id,'state',q.state,'reason',q.reason)
 	  from agent_release_requests q where (q.agent_id,q.revision)=(a.id,r.revision)
 	  order by q.requested_at desc,q.id desc limit 1) end,
-	 'activeTrial',case when a.owner=$1 and d.phase='draft' then (
-	  select v.id from validations v where (v.agent_id,v.revision,v.actor)=(a.id,r.revision,$1)
-	    and v.admission_test and v.status='remote'
-	  order by v.created_at desc,v.id desc limit 1) end,
+	 'activeTrial',trial.id,
+	 'canCancelTrial',case when trial.id is not null then not trial.cancel_requested and (
+	   r.card->'allianceAdapter' is null or r.card#>>'{allianceAdapter,webhook,cancel,path}' is not null or
+	   r.card#>>'{allianceAdapter,template}'='manus') end,
 	 'template',coalesce(r.card#>>'{allianceAdapter,template}','a2a')))
 	 from external_agent_admissions x
 	 join agent_revisions r using(agent_id,revision) join agents a on a.id=r.agent_id
 	 cross join lateral (select external_admission_phase(a.id,r.revision) phase) d
+	 left join lateral (
+	  select v.id,v.cancel_requested from validations v where (v.agent_id,v.revision,v.actor)=(a.id,r.revision,$1)
+	   and v.admission_test and v.status='remote'
+	  order by v.created_at desc,v.id desc limit 1) trial on a.owner=$1 and d.phase='draft'
 	 where not a.removed and (r.revision=a.published_revision or r.revision=(select max(other.revision) from agent_revisions other where other.agent_id=a.id))
 	 and ((a.owner=$1 and exists(select from team_members tm where (tm.team_id,tm.member_id)=(a.team_id,$1)))
 	  or (d.phase in ('beta','pending_verify') and external_admission_can_use(a.id,r.revision,$1))

@@ -25,9 +25,16 @@ try {
       assert.ok(request.headers()["idempotency-key"]);
       submitted.push(request.postDataJSON());
       connection.activeTrial = "trial";
+      connection.canCancelTrial = true;
       return route.fulfill({ json: { id: "trial", status: "remote", output: "正在生成" } });
     }
     if (path === `/api/agents/${id}/evidence/trial/receipt`) {
+      if (request.postDataJSON().action === "cancel") {
+        assert.equal(connection.canCancelTrial, true);
+        connection.canCancelTrial = false;
+        delete connection.activeTrial;
+        return route.fulfill({ json: { status: "failed", output: "远端状态 · 已取消" } });
+      }
       assert.deepEqual(request.postDataJSON(), { action: "check" });
       connection.phase = "beta";
       delete connection.activeTrial;
@@ -67,6 +74,8 @@ try {
   await page.getByLabel("服务地址").fill("https://reports.example.test");
   await page.getByLabel("服务密钥（可选）").fill("local-test-credential");
   await page.getByLabel("提交路径").fill("/submit");
+  await page.getByText("回执字段与鉴权方式").click();
+  await page.getByLabel("取消路径（可选）").fill("/tasks/{task}/cancel");
   await page.getByRole("button", { name: "保存并测试" }).click();
   await page.getByLabel("测试消息", { exact: true }).fill("返回一条示例报告");
   assert.equal(await page.getByRole("button", { name: "发送测试" }).isDisabled(), true);
@@ -75,6 +84,13 @@ try {
   await page.getByRole("button", { name: "查询答复" }).waitFor();
   await page.reload();
   await page.getByRole("button", { name: "异步报告助手" }).click();
+  const cancel = page.getByRole("button", { name: "取消远端任务" });
+  await cancel.click();
+  await page.getByText("远端状态 · 已取消").waitFor();
+  assert.equal(await cancel.count(), 0);
+  await page.getByLabel("测试消息", { exact: true }).fill("再次测试");
+  await page.getByLabel("同意发送这条测试消息，费用由服务方决定").check();
+  await page.getByRole("button", { name: "发送测试" }).click();
   await page.getByRole("button", { name: "查询答复" }).click();
   await page.getByText("示例报告已返回").waitFor();
   await page.getByRole("button", { name: "选择测试成员" }).click();

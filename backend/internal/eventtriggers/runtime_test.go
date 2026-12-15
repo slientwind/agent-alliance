@@ -2,13 +2,16 @@ package eventtriggers
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
+	"net/http/httptest"
 	"os"
 	"strings"
 	"testing"
 
 	"alliance/internal/agentloop"
 	"alliance/internal/database"
+	"alliance/internal/identity"
 	"alliance/internal/llmgateway"
 	"alliance/internal/resources"
 	"github.com/google/uuid"
@@ -110,5 +113,32 @@ func TestDueBusinessEventQueuesOneScopedTemporalRunAndNotices(t *testing.T) {
 	if err := db.QueryRow(ctx, `select status,(select count(*) from event_trigger_notices where batch_id=$1 and member_id=$2)
 	 from event_trigger_batches where id=$1`, batch, reviewer).Scan(&state, &notices); err != nil || state != "completed" || notices != 4 {
 		t.Fatalf("workflow result or notification queue failed: %s %d %v", state, notices, err)
+	}
+	// Trigger administration does not grant access to the resulting project.
+	admin := uuid.NewString()
+	exec("insert into members(id,email,display_name,password_hash,role) values($1,$1::uuid::text||'@example.test','Observer','','member')", admin)
+	exec("insert into team_members(team_id,member_id) values($1,$2)", team, admin)
+	var space string
+	if err := db.QueryRow(ctx, "select space_id from event_triggers where id=$1", trigger).Scan(&space); err != nil {
+		t.Fatal(err)
+	}
+	exec("update space_members set role='space_admin' where space_id=$1 and member_id in ($2,$3)", space, owner, admin)
+	for actor, visible := range map[string]bool{owner: true, admin: false} {
+		req := httptest.NewRequest("GET", "/", nil)
+		req.SetPathValue("space", space)
+		req.SetPathValue("trigger", trigger)
+		out := httptest.NewRecorder()
+		if err := s.hits(out, req, identity.Member{ID: actor}); err != nil {
+			t.Fatal(err)
+		}
+		var hits []struct {
+			ProjectID, RunID, Status string
+			Hits                     int
+		}
+		if err := json.Unmarshal(out.Body.Bytes(), &hits); err != nil || len(hits) != 1 ||
+			hits[0].Status != "completed" || hits[0].Hits != 12 ||
+			(hits[0].ProjectID != "") != visible || (hits[0].RunID != "") != visible {
+			t.Fatalf("incorrect event visibility for project member=%t: %+v (%v)", visible, hits, err)
+		}
 	}
 }

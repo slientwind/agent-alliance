@@ -217,7 +217,9 @@ function EventHits({ path, openProject }: { path: string; openProject: (id: stri
         <td>{results[hit.status] || hit.status}</td><td>{hit.hits}</td>
         <td>{time.format(new Date(hit.lastAt))}</td>
         <td>{hit.projectId ? <button type="button" onClick={() => openProject(hit.projectId!)}>打开对话</button> :
-          hit.status === "queued" ? time.format(new Date(hit.readyAt)) : hit.resultCode || "—"}</td>
+          hit.status === "queued" ? time.format(new Date(hit.readyAt)) :
+          hit.status === "started" || hit.status === "completed" ? "无对话访问权限" :
+          hit.resultCode === "binding_changed" ? "授权或配置已变更" : hit.resultCode === "task_unavailable" ? "暂时无法创建任务" : "—"}</td>
       </tr>)}</tbody>
     </table></div>}
   </section>;

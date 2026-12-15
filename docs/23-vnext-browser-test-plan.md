@@ -8,6 +8,8 @@
 
 ---
 
+[2026 年 12 月 15 日全功能浏览器验收记录](27-browser-acceptance.md)保留原业务判据。TC-043、TC-067、TC-072 的差异与复验条件单独列出。
+
 本轮工作树的正式应用、浏览器夹具和静态原型分开记录，见[逐屏验收记录](26-workbench-acceptance.md)。正式应用补件联调另核对待办刷新、引用原句、取消确认、提交后过期链接与独立分支成果 ID。单步恢复使用独立测试端口中断连接，核对重试前后的尝试序号和消息数。
 
 ## 团队工作台原型走查
@@ -74,19 +76,19 @@
 
 ### 0.3 真实前端路由与核心无障碍定位器速查表（Locator Cheat Sheet）
 
-本文档所有操作步骤均严格对齐前端真实代码（[`workspace-routes.ts`](../frontend/src/workspace-routes.ts)、[`workspace-sidebar.tsx`](../frontend/src/workspace-sidebar.tsx) 等），优先使用语义化 ARIA 选择器：
+历史用例中的旧入口名称以本表和当前前端代码为准（[`workspace-routes.ts`](../frontend/src/workspace-routes.ts)、[`workspace-sidebar.tsx`](../frontend/src/workspace-sidebar.tsx) 等），优先使用语义化 ARIA 选择器：
 
 | 页面 / 区域 | 真实 URL 路径 | 关键 ARIA / 文本定位器（Playwright 推荐写法） |
 | :--- | :--- | :--- |
-| **新对话 / 会话详情** | `/chat` · `/chat/:projectId` | 侧栏 `getByRole('button', { name: '新对话' })` · 输入框 `getByRole('textbox', { name: '消息' })` · 发送 `getByRole('button', { name: '发送消息' })` · 附件 `getByRole('button', { name: '附资料' })` · 选助手 `getByRole('button', { name: '选择或创建 Agent' })` |
+| **新对话 / 会话详情** | `/chat` · `/chat/:projectId` | 侧栏 `团队工作台` 或 `个人工作台` · 首页 `即时对话` · 输入框 `getByRole('textbox', { name: '消息' })` · 发送 `getByRole('button', { name: '发送消息' })` · 附件 `getByRole('button', { name: '附资料' })` · 选助手 `getByRole('button', { name: '选择或创建 Agent' })` |
 | **顶栏空间切换器** | 全局左侧栏顶部 | `getByLabel('当前空间')`（`<select>`，含 `个人空间` 与各团队空间选项） |
-| **全局搜索与快捷键** | 任意工作区页面 | `getByRole('button', { name: '搜索对话和操作' })` 或快捷键 `Meta+K` / `Control+K`；折叠侧栏 `Meta+\`；新建对话 `Meta+N` |
-| **知识与数据工作台** | `/knowledge` | 侧栏 `getByRole('button', { name: '知识与数据' })`；三组 Tab：`getByRole('tab', { name: '知识库与雷达' })` / `业务系统与数据视图` / `术语口径与交付母版` |
-| **Agent 广场与生态市场** | `/agents` | 侧栏 `getByRole('button', { name: 'Agent 广场' })`；含内部目录与 `getByRole('region', { name: '生态发现市场' })` |
+| **全局搜索与快捷键** | 任意工作区页面 | `getByRole('button', { name: '搜索对话和操作' })` 或快捷键 `Meta+K` / `Control+K`；折叠侧栏 `Meta+\`；新建对话 `Meta+N` / `Control+N` |
+| **知识与数据工作台** | `/knowledge` | 侧栏 `知识与资料` · `空间知识库` / `业务系统与数据视图` / `术语口径与母版` |
+| **Agent 目录与生态市场** | `/agents` · `/skills?view=ecosystem` | 侧栏 `Agent 目录` 或 `Skill 目录` · `在线发现` · 展开 `企业目录及个人加载设置` |
 | **对话式构建器 Studio** | `/agents/studio` · `/agents/studio/:id` | 能力开关、左侧对话构建、标杆上传、右侧试聊沙盒、发布按钮 `保存自用` / `共享给团队` / `申请全企上架` |
 | **外部 Agent 接入向导** | `/agents/connect` | 步骤条 `选择接入方式` → `填写连接信息` → `发送测试消息`；模板按钮 `A2A` / `OpenAI 兼容` / `Dify` / `Coze` / `LangGraph` / `Webhook` |
 | **自动与事件委托** | `/automations` | 侧栏 `getByRole('button', { name: '后台与定时' })`；含周期定时任务与 `getByRole('region', { name: '业务事件 Webhook 触发器' })` |
-| **待办与审核** | `/inbox` | 侧栏 `getByRole('button', { name: '待办与审核' })`；含成果审签、补件、L2 写回审批与预算追加 |
+| **待办与审核** | `/inbox` | 先选对应团队 · 侧栏 `我的待办` · 成果审签、补件、L2 写回审批与项目预算追加 |
 | **我的工作区 / 偏好 / 规则** | `/account` · `/account/preferences` · `/account/team-rules` | 侧栏底部用户名按钮 `getByRole('button', { name: '我的工作区' })` |
 | **企业管理全屏后台** | `/admin` · `/admin/members` · `/admin/governance` · `/admin/monitor` · `/admin/gateway`（别名 `/admin/models`） · `/admin/integrations` · `/admin/releases` | `getByRole('navigation', { name: '企业管理导航' })` 下对应按钮：`管理首页` / `成员管理` / `治理与回归体检` / `运行监控` / `模型网关` / `企业服务` / `发布审批` |
 
@@ -632,6 +634,8 @@
   3. 回到浏览器 `/automations` 点击该触发器的 `查看命中记录`，等待合并窗口结束执行完成，点击关联任务链接进入团队空间对话。
 - **预期验收结果**：3 条重复异常风暴被合并为 **1 条命中记录（显示命中次数 `3`、状态 `已完成`）**，自动在目标团队空间生成结合知识库 SOP 的处置报告及待人工批准的 L2 写回预览卡。
 
+> 工作树复测说明　同一事件编号重复提交只接受一次。三个不同编号可合并为一条记录，写回待审批时仍未完成。保留上方原预期，本项未通过。
+
 ### TC-068 Webhook 地址与签名密钥一键轮换
 - **浏览器步骤**：点击触发器的 `编辑触发器`，勾选 `生成新的 Webhook 地址和签名密钥` 并保存，再用旧地址/旧密钥重放请求。
 - **预期验收结果**：返回全新地址与密钥，旧地址/旧密钥请求立即被拒绝。
@@ -665,6 +669,8 @@
   1. 设置某测试团队月度额度上限，在额度未满 80% 时验证 `Ctx-Alice` 日常 L0 对话完全静默扣减；
   2. 将已用额度推至 ≥ 80% 验证生成管理员软告警；推至 100% 硬上限后验证新调用被预算门禁拦截，由成员提交预算追加申请，预算负责人在 `/inbox`（`我的待办 → 预算追加`）批准后立即恢复可用。
 - **预期验收结果**：静默放行、阈值预警、硬熔断与追加闭环严密且无全表锁卡顿。
+
+> 工作树复测说明　待办的项目预算追加不会提高模型月度上限。两种额度分别验证，本项仍按原预期判定未通过。
 
 ### TC-073 `/admin/governance` 自定义 DLP 规则配置与在线样例检测器
 - **浏览器步骤（`Ctx-Admin`）**：

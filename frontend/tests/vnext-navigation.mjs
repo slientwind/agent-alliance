@@ -263,8 +263,11 @@ try {
     await page.waitForURL("**/chat");
     const rail = page.locator(".workspace-shell");
     const collapseBefore = await rail.getAttribute("data-collapsed");
+    const control = page.locator('button[aria-controls="workspace-rail"]');
+    assert.equal(await control.getAttribute("aria-expanded"), String(collapseBefore !== "true"));
     await page.keyboard.press("Meta+Backslash");
     assert.notEqual(await rail.getAttribute("data-collapsed"), collapseBefore);
+    assert.equal(await control.getAttribute("aria-expanded"), String(collapseBefore === "true"));
     await page.keyboard.press("Meta+Backslash");
     assert.equal(await rail.getAttribute("data-collapsed"), collapseBefore);
     const searchButton = page.getByRole("button", { name: "搜索对话和操作" });

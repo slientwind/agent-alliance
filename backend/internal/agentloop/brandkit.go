@@ -15,6 +15,7 @@ import (
 )
 
 type documentInput struct {
+	Chart      string            `json:"chart"`
 	Title      string            `json:"title"`
 	Content    string            `json:"content"`
 	TemplateID string            `json:"templateId"`
@@ -29,11 +30,14 @@ func officeFormat(tool string) string {
 	return ""
 }
 
-func readDocumentInput(raw string) (documentInput, error) {
+func readDocumentInput(raw, tool string) (documentInput, error) {
 	var in documentInput
 	if err := decodeToolArgs(raw, &in); err != nil || strings.TrimSpace(in.Title) == "" ||
 		utf8.RuneCountInString(in.Title) > 200 || strings.TrimSpace(in.Content) == "" || len(in.Content) > 64<<10 ||
 		len(in.Fields) > 40 || strings.ContainsRune(in.Title+in.Content, 0) {
+		return documentInput{}, harness.ErrToolArguments
+	}
+	if in.Chart != "" && (in.Chart != "column" || (tool != "create_xlsx" && tool != "create_pptx") || in.TemplateID != "" || len(in.Fields) != 0) {
 		return documentInput{}, harness.ErrToolArguments
 	}
 	if in.TemplateID != "" {
@@ -60,7 +64,7 @@ func prepareBrand(ctx context.Context, tx pgx.Tx, task *toolWork, d runData) err
 	if format == "" || task.server != "" || task.external != "" {
 		return nil
 	}
-	in, err := readDocumentInput(task.args)
+	in, err := readDocumentInput(task.args, task.name)
 	if err != nil {
 		return err
 	}
@@ -77,6 +81,9 @@ func prepareBrand(ctx context.Context, tx pgx.Tx, task *toolWork, d runData) err
 	}
 	if err != nil {
 		return err
+	}
+	if in.Chart != "" {
+		return web.Fail(409, "当前默认母版不支持新增图表，请按母版填写数据")
 	}
 	task.brand, task.brandSpace, task.document = &template, space, in
 	return nil

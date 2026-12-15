@@ -32,6 +32,18 @@ func TestStandardsNormalizeUnitsAndRetainTableRowContext(t *testing.T) {
 	}
 }
 
+func TestSymbolicStandardBounds(t *testing.T) {
+	for _, tc := range []struct{ symbol, word string }{
+		{"≤", "不超过"}, {"<=", "上限"}, {"≥", "不低于"}, {">=", "下限"},
+	} {
+		got := standardClaims("仓库制度\n出库时限 "+tc.symbol+" 2 天", nil)
+		want := standardClaims("出库时限"+tc.word+"2天", nil)
+		if len(got) != 1 || len(want) != 1 || got[0] != want[0] {
+			t.Errorf("%s: got %+v, want %+v", tc.symbol, got, want)
+		}
+	}
+}
+
 func TestKnowledgeConflictRadarOnlyComparesAuthorizedEffectiveDocuments(t *testing.T) {
 	dsn := os.Getenv("ALLIANCE_LOOKUP_TEST_DATABASE")
 	if dsn == "" {

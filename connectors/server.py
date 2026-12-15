@@ -5,6 +5,7 @@ import hmac
 import io
 import json
 import os
+import re
 from decimal import InvalidOperation
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
@@ -12,7 +13,12 @@ from slides import OutlineError, outline_pages, render_outline
 from aggregation import aggregate, InputProblem, MissingColumns
 from docx import Document
 from openpyxl import Workbook
+from openpyxl.chart import BarChart, Reference
 from pptx import Presentation
+from pptx.chart.data import CategoryChartData
+from pptx.enum.chart import XL_CHART_TYPE
+from pptx.oxml.ns import qn
+from pptx.util import Inches
 
 MAX_BODY = 1024 * 1024
 SECRET = os.environ["CONNECTOR_TOKEN"]
@@ -23,7 +29,30 @@ FORMATS = {
 }
 
 
-def make_file(fmt, title, content):
+def column_data(content):
+    try:
+        rows = list(csv.reader(io.StringIO(content), strict=True))
+    except csv.Error as error:
+        raise ValueError("图表数据需要两列 CSV") from error
+    if not 2 <= len(rows) <= 41 or any(len(row) != 2 for row in rows):
+        raise ValueError("图表需要两列表头和 1 至 40 行数据")
+    for i, row in enumerate(rows):
+        # PowerPoint also embeds an Excel workbook. Keep labels literal in both.
+        for label in (row if i == 0 else row[:1]):
+            if not label.strip() or len(label) > 100 or label.lstrip().startswith(("=", "+", "-", "@", "{=")):
+                raise ValueError("图表分类和表头需要普通文本")
+        if i:
+            value = row[1].strip()
+            if not re.fullmatch(r"-?[0-9]+(?:\.[0-9]+)?", value) or len(value.replace(".", "").lstrip("-")) > 15:
+                raise ValueError("图表数值需要不超过 15 位的十进制数")
+            row[1] = float(value)
+    return rows
+
+
+def make_file(fmt, title, content, chart=None):
+    if chart and (chart != "column" or fmt not in ("pptx", "xlsx")):
+        raise ValueError("不支持的图表类型")
+    data = column_data(content) if chart else None
     output = io.BytesIO()
     lines = [line.strip() for line in content.splitlines() if line.strip()] or [title]
     if fmt == "docx":
@@ -34,18 +63,42 @@ def make_file(fmt, title, content):
         doc.save(output)
     elif fmt == "pptx":
         deck = Presentation()
-        for i in range(0, len(lines), 5):
-            slide = deck.slides.add_slide(deck.slide_layouts[1])
+        if data:
+            slide = deck.slides.add_slide(deck.slide_layouts[5])
             slide.shapes.title.text = title
-            slide.placeholders[1].text = "\n".join(lines[i:i + 5])
+            series = CategoryChartData()
+            series.categories = [row[0] for row in data[1:]]
+            series.add_series(data[0][1], [row[1] for row in data[1:]])
+            chart_frame = slide.shapes.add_chart(XL_CHART_TYPE.COLUMN_CLUSTERED, Inches(0.6), Inches(1.6),
+                                                 Inches(8.8), Inches(5.2), series)
+            # Retain the chart's cached labels and values. The preview service
+            # rejects packages containing an embedded workbook.
+            chart_part = chart_frame.chart.part
+            binding = chart_part._element.find(qn("c:externalData"))
+            if binding is not None:
+                chart_part.drop_rel(binding.get(qn("r:id")))
+                chart_part._element.remove(binding)
+        else:
+            for i in range(0, len(lines), 5):
+                slide = deck.slides.add_slide(deck.slide_layouts[1])
+                slide.shapes.title.text = title
+                slide.placeholders[1].text = "\n".join(lines[i:i + 5])
         deck.save(output)
     elif fmt == "xlsx":
         book = Workbook()
         sheet = book.active
-        for i, row in enumerate(([line] for line in lines), start=1):
-            for j, value in enumerate(row, start=1):
-                cell = sheet.cell(row=i, column=j, value=str(value))
-                cell.data_type = "s"
+        if data:
+            for row in data:
+                sheet.append(row)
+            graph = BarChart()
+            graph.type = "col"
+            graph.title = title
+            graph.add_data(Reference(sheet, min_col=2, min_row=1, max_row=len(data)), titles_from_data=True)
+            graph.set_categories(Reference(sheet, min_col=1, min_row=2, max_row=len(data)))
+            sheet.add_chart(graph, "D2")
+        else:
+            for i, line in enumerate(lines, start=1):
+                sheet.cell(row=i, column=1, value=line).data_type = "s"
         book.save(output)
     else:
         raise ValueError("未知成果格式")
@@ -85,7 +138,7 @@ def execute(payload):
         content = text or "\n".join(s["text"] for s in sources)
         if not content or len(content) > 64000 or len(content.splitlines()) > 400:
             raise ValueError("需要 1 至 64000 字且不超过 400 行的内容")
-        return {"text": content, "file": make_file(op, title, content)}
+        return {"text": content, "file": make_file(op, title, content, config.get("chart"))}
     raise ValueError("不支持的工具操作")
 
 

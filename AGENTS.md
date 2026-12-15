@@ -46,6 +46,8 @@
 | 服务与集成 | 在对应 Python 环境中运行受影响的 `connectors/`、`preview/`、`retrieval/` 或 `sandbox/` 测试。跨服务流程按需运行 `make smoke`，预先准备 Docker Compose、`soffice` 和 `pdftotext` |
 | 方案与原型 | 检查相对链接、术语、状态和四方联动结果。原型改动用浏览器从实际入口完成关键操作，按 [WB 走查用例](docs/23-vnext-browser-test-plan.md#团队工作台原型走查)与 [对话驱动 E2E Case](docs/25-conversational-e2e-test-cases.md)检查刷新恢复、异常反馈、控制台错误与布局溢出。界面发生可见变化时同步受影响的实屏预览 |
 
+全功能验收按[原始规格](docs/23-vnext-browser-test-plan.md)逐条判定，证据范围和复测记录见[全功能浏览器验收记录](docs/27-browser-acceptance.md)。脚本断言与原业务条件有差异时，保留原预期并单独说明差异。
+
 工作台自动回归见[逐屏验收记录](docs/26-workbench-acceptance.md)。原型服务就绪后运行 `node frontend/tests/workbench-prototype.mjs`。正式应用用 `python3 scripts/smoke-workbench.py` 启动隔离的数据库、Temporal 及本地模型、OAuth 与 ERP 替身，验证四个账号的操作。两类结果分开记录，不以模拟回执证明外部系统已写入。
 
 交付前检查 `git diff --check` 和 `git status --short`，单独核对新增文件。报告实际执行的检查、未验证的范围及原因。

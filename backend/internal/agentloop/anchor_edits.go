@@ -192,6 +192,7 @@ func (a Activities) advanceAnchorEdit(ctx context.Context, run string) (TurnResu
 		if !current.usable {
 			return finishAnchorEdit(ctx, tx, current, 0, anchorUnavailable)
 		}
+		current.body = current.revisedWorkbookBody(content.values, values)
 		return a.applyAnchorReplacement(ctx, tx, current, revised)
 	})
 }

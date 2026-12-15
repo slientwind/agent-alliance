@@ -11,14 +11,14 @@ try {
   const errors = [];
   page.on("pageerror", error => errors.push(error.message));
   const now = "2026-11-25T08:00:00Z";
-  const run = { runId: "run", title: "合规核对", teamId: "team", projectId: "project", status: "running", createdAt: now };
+  const run = { canInspect: true, runId: "run", title: "合规核对", teamId: "team", projectId: "project", status: "running", createdAt: now };
   const agent = { teamId: "team", agentId: "agent", name: "报表助手", source: "model", calls: 8, successRate: 0.875, effectiveRate: 0.8,
-    approvalRate: null, p50Ms: 250, p95Ms: 600, tokens: 123, costMicroCny: "1234567", undisclosed: 1 };
-  const range = { kpi: { calls: 8, successfulCalls: 7, tokens: 123, cachedTokens: 10, costMicroCny: "1234567", undisclosed: 1 },
+    approvalRate: null, p50Ms: 250, p95Ms: 600, tokens: 123, costMicroCny: "1234567.000000", undisclosed: 1 };
+  const range = { kpi: { calls: 8, successfulCalls: 7, tokens: 123, cachedTokens: 10, costMicroCny: "1234567.000000", undisclosed: 1 },
     quality: { lightweight: { total: 5, met: 4 }, collaborative: { total: 2, met: 1 } },
     funnel: { submitted: 7, completed: 6, outputPassed: 5, accepted: 5 },
     taskTrend: [{ day: "2026-11-25", tasks: 7, completed: 6, lightweight: 5, effective: 4, collaborative: 2, approved: 1 }],
-    usageTrend: [{ day: "2026-11-25", tokens: 123, costMicroCny: "1234567" }] };
+    usageTrend: [{ day: "2026-11-25", tokens: 123, costMicroCny: "1234567.000000" }] };
   const modelCaps = ["text", "reasoning", "vision", "image", "embedding"];
   const routes = [
     { modelId: "primary", model: "标准", provider: "测试", priority: 0, weight: 1, health: "healthy" },
@@ -70,7 +70,7 @@ try {
       "/api/admin/monitor/overview": { overview: range },
       "/api/admin/monitor/agents": { rows: [agent] },
       "/api/admin/monitor/agents/agent/runs": [run],
-      "/api/admin/monitor/queue": { counts: { running: 1 }, rows: [run] },
+      "/api/admin/monitor/queue": { counts: { running: 1 }, rows: [run, { ...run, runId: "restricted", title: "未授权诊断", canInspect: false }] },
       "/api/admin/monitor/alerts": { rules: [{ id: "rule", name: "用量提醒", teamId: "team", enabled: true }],
         deliveries: [{ id: "alert", ruleId: "rule", message: "该团队已用本月额度的 80%", state: "sent", createdAt: now }] },
       "/api/admin/monitor/trace/run": { trace: { status: "completed", start: now, end: "2026-11-25T08:00:02Z", traceId: "test-id", spans: null,
@@ -94,6 +94,9 @@ try {
   await page.getByRole("region", { name: "执行质量趋势" }).getByRole("img", { name: "轻量任务有效率" }).waitFor();
   await page.getByRole("region", { name: "用量与费用趋势" }).getByRole("img", { name: "已计费用" }).waitFor();
   await page.getByText("该团队已用本月额度的 80%").waitFor();
+  const restricted = page.getByRole("listitem").filter({ hasText: "未授权诊断" });
+  await restricted.waitFor();
+  assert.equal(await restricted.getByRole("button", { name: "查看运行详情" }).count(), 0);
   await Promise.all([
     page.waitForRequest(request => new URL(request.url()).searchParams.get("team") === "team"
       && new URL(request.url()).pathname === "/api/admin/monitor/overview"),

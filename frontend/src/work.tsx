@@ -182,6 +182,7 @@ export function Work({
         return { ...pin, file };
       })
     : [];
+  const stalePreference = p.plan?.preferences.some(pref => pref.available === false);
   const invalidCalculationInput = calculationInputs.some(
     ({ file }) => file && !/\.csv$/i.test(file.name),
   );
@@ -748,6 +749,9 @@ export function Work({
             })}
           </ol>
           {p.stage === "plan" && p.owner === user.id && planDraft?.templateUpdate && <p role="status">请保存或丢弃正在编辑的新版方案，再确认执行。</p>}
+          {p.stage === "plan" && p.owner === user.id && stalePreference && (
+            <p role="status">方案采用的个人偏好已失效，请在拟定协作方案中重新选择或取消采用，再保存方案。</p>
+          )}
           {p.stage === "plan" && p.owner === user.id && !planDraft?.templateUpdate && (
             <form
               id="authorize-plan" key={p.revision + ":" + JSON.stringify(p.plan.quote)}
@@ -830,7 +834,7 @@ export function Work({
               </label>
               <button
                 className="primary"
-                disabled={busy || invalidCalculationInput || missingPicture}
+                disabled={busy || invalidCalculationInput || missingPicture || stalePreference}
               >
                 确认并执行
               </button>

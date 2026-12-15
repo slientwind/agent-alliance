@@ -234,6 +234,15 @@ func TestExternalAgentDirectAndDelegatedPostgres(t *testing.T) {
 	if sends.Load() != 2 || polls.Load() != 2 {
 		t.Fatal("a restricted request reached the provider")
 	}
+	var calls, tokens, undisclosed int
+	if err := db.QueryRow(ctx, `select count(*),coalesce(sum(tokens_total),0),count(*) filter(where undisclosed)
+		from monitor_call_facts where run_id=$1 and source_type='external' and agent_id=$2`, run, connection.ID).
+		Scan(&calls, &tokens, &undisclosed); err != nil || calls != 1 || tokens != 6 || undisclosed != 0 {
+		t.Fatalf("poll or replay changed external usage: %d %d %d %v", calls, tokens, undisclosed, err)
+	}
+	if err := db.QueryRow(ctx, "select count(*) from monitor_call_facts where run_id=$1", deniedRun).Scan(&calls); err != nil || calls != 0 {
+		t.Fatalf("local denial counted as provider usage: %d %v", calls, err)
+	}
 	var remaining int
 	if err := db.QueryRow(ctx, `select outcome,counts::text,(select count(*) from spend where run_id=$1)
 		from dlp_egress_audit_logs where run_id=$1`, deniedRun).Scan(&outcome, &audit, &remaining); err != nil ||

@@ -11,6 +11,7 @@ export type ExternalAgent = {
   testers?: string[];
   template: string;
   activeTrial?: string;
+  canCancelTrial?: boolean;
   release?: { id: string; state: string; reason?: string };
 };
 

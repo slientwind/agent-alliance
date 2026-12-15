@@ -19,7 +19,7 @@ type AgentRow = {
   effectiveRate: number | null; approvalRate: number | null; p50Ms: number | null; p95Ms: number | null;
   tokens: number; costMicroCny: string; undisclosed: number;
 };
-type Run = { runId: string; status: string; createdAt: string; projectId?: string; title?: string; teamId?: string; blockedReason?: string };
+type Run = { runId: string; status: string; createdAt: string; projectId?: string; canInspect: boolean; title?: string; teamId?: string; blockedReason?: string };
 type Queue = { counts: Record<string, number>; rows: Run[] };
 type Alert = { id: string; ruleId: string; message: string; state: string; createdAt: string; attempts: number };
 type Alerts = { rules: { id: string; name: string; teamId: string | null; enabled: boolean }[]; deliveries: Alert[] };
@@ -93,7 +93,7 @@ function RunList({ runs, inspect }: { runs: Run[]; inspect: (run: string) => voi
   if (!runs.length) return <p>暂无运行。</p>;
   return <ul className="admin-run-list">{runs.map(run => <li key={run.runId}>
     <span>{run.title || "受限任务"} · {statusLabel[run.status] || run.status} · {date.format(new Date(run.createdAt))}</span>
-    {run.projectId && <button type="button" onClick={() => inspect(run.runId)}>查看运行详情</button>}
+    {run.projectId && run.canInspect && <button type="button" onClick={() => inspect(run.runId)}>查看运行详情</button>}
   </li>)}</ul>;
 }
 

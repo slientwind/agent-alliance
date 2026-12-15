@@ -81,11 +81,18 @@ func (s Server) agentBoard(w http.ResponseWriter, r *http.Request, _ identity.Me
 	return web.JSON(w, http.StatusOK, map[string]any{"offset": offset, "limit": 25, "rows": rows})
 }
 
+// A project title may be visible even when the member has no trace grant.
+// Match the structure and expiry checks in projects.traceAccessSQL. The trace
+// endpoint rechecks both on every read.
+const inspectableTrace = `(r.trace_expires_at is null or r.trace_expires_at>clock_timestamp())
+ and (p.owner=$1 or exists(select from trace_grants g where g.run_id=r.id and g.member_id=$1
+ and g.scope='structure' and g.expires_at>clock_timestamp()))`
+
 func (s Server) activeQueue(w http.ResponseWriter, r *http.Request, actor identity.Member) error {
 	q := r.URL.Query()
 	var data json.RawMessage
 	if err := s.DB.QueryRow(r.Context(), `with active as materialized (
-	 select r.id,r.created_at,r.status,p.team_id,p.id as project_id,
+	 select r.id,r.created_at,r.status,p.team_id,p.id as project_id, `+inspectableTrace+` as inspectable,
 	  case when not personal_project(p.id) and exists(select from project_members m where m.project_id=p.id and m.member_id=$1) then p.title end as title
 	 from runs r join projects p on p.id=r.project_id where r.status in ('queued','running','blocked','reconcile','paused')
 	 and ($2::uuid is null or p.team_id=$2)
@@ -93,7 +100,7 @@ func (s Server) activeQueue(w http.ResponseWriter, r *http.Request, actor identi
 	 page as (select * from active order by created_at,id limit 100)
 	 select jsonb_build_object('counts',coalesce((select jsonb_object_agg(status,n) from counts),'{}'),'rows',coalesce((
 	 select jsonb_agg(jsonb_strip_nulls(jsonb_build_object('runId',p.id,'teamId',p.team_id,'status',p.status,'createdAt',p.created_at,
-	  'projectId',case when p.title is not null then p.project_id end,'title',p.title,
+	  'canInspect',p.title is not null and p.inspectable,'projectId',case when p.title is not null then p.project_id end,'title',p.title,
 	  'blockedReason',case when p.status='blocked' then (select e.code from trace_events e where e.run_id=p.id and e.kind='checkpoint'
 	   order by e.seq desc limit 1) when p.status='reconcile' then 'receipt' when p.status='paused' then 'paused' end)) order by p.created_at,p.id)
 	 from page p),'[]'))`, actor.ID, optionalParam(q.Get("team"))).Scan(&data); err != nil {
@@ -109,8 +116,8 @@ func (s Server) agentRuns(w http.ResponseWriter, r *http.Request, actor identity
 	}
 	var data json.RawMessage
 	if err := s.DB.QueryRow(r.Context(), `select coalesce(jsonb_agg(jsonb_build_object('runId',r.id,'status',r.status,'createdAt',r.created_at,
-	 'projectId',r.project_id,'title',r.title) order by r.created_at desc,r.id),'[]') from (
-	 select r.id,r.status,r.created_at,r.project_id,p.title from runs r join projects p on p.id=r.project_id
+	 'projectId',r.project_id,'title',r.title,'canInspect',r.inspectable) order by r.created_at desc,r.id),'[]') from (
+	 select r.id,r.status,r.created_at,r.project_id,p.title, `+inspectableTrace+` as inspectable from runs r join projects p on p.id=r.project_id
 	 join project_members m on m.project_id=r.project_id and m.member_id=$1
 	 where not personal_project(p.id) and r.created_at>=$3 and r.created_at<$4 and ($5::uuid is null or p.team_id=$5) and (
 	  exists(select from effective_run_nodes n where n.run_id=r.id and n.agent_id=$2) or

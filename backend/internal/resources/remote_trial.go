@@ -33,7 +33,15 @@ func (c Catalog) saveTrial(ctx context.Context, id string, m Model, expected str
 			default:
 				status = "remote"
 			}
-			body = "远端状态 · " + receipt.State
+			label := map[string]string{
+				"submitted": "已受理", "working": "执行中", "input-required": "等待输入",
+				"auth-required": "等待授权", "completed": "已完成，未返回有效答复",
+				"canceled": "已取消", "failed": "失败", "rejected": "已拒绝",
+			}[receipt.State]
+			if label == "" {
+				label = "待核对"
+			}
+			body = "远端状态 · " + label
 		} else if lease != "" {
 			status = "remote"
 			body = "查询未取得有效回执，仍可核对原任务"

@@ -45,6 +45,22 @@ func anchorFormat(media string) string {
 
 func editableAnchorMedia(media string) bool { return anchorFormat(media) != "" }
 
+// Plain workbooks from create_xlsx mirror each line in one cell. A separate
+// summary, chart data or a named sheet need not follow this mapping.
+func (e anchorEdit) revisedWorkbookBody(before, after []string) string {
+	if anchorFormat(e.media) != "xlsx" || e.filename != "deliverable.xlsx" ||
+		e.sheet != "" || e.index < 1 || len(before) != 1 || len(after) != 1 ||
+		strings.ContainsAny(after[0], "\r\n") {
+		return e.body
+	}
+	lines := strings.Split(e.body, "\n")
+	if e.index > len(lines) || strings.TrimSuffix(lines[e.index-1], "\r") != before[0] {
+		return e.body
+	}
+	lines[e.index-1] = after[0] + strings.TrimPrefix(lines[e.index-1], before[0])
+	return strings.Join(lines, "\n")
+}
+
 var blankParagraph = regexp.MustCompile(`(?:\r?\n[\t ]*){2,}`)
 
 func validAnchorParts(parts []string, count int) bool {

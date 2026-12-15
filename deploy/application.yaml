@@ -135,6 +135,8 @@ services:
     restart: unless-stopped
   preview:
     build: ../preview
+    # Reap orphaned LibreOffice helpers within the existing PID limit.
+    init: true
     environment:
       CONNECTOR_TOKEN: ${CONNECTOR_TOKEN}
     networks: [preview-internal]

@@ -20,6 +20,24 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
+func TestRevisedWorkbookBody(t *testing.T) {
+	edit := anchorEdit{index: 2, filename: "deliverable.xlsx", body: "西,90\r\n西,90\r\n",
+		media: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"}
+	old, next := []string{"西,90"}, []string{"西,101.70"}
+	if got := edit.revisedWorkbookBody(old, next); got != "西,90\r\n西,101.70\r\n" {
+		t.Fatalf("wrong row or line endings: %q", got)
+	}
+	for _, parts := range [][]string{{"西", "90"}, {"90"}, nil} {
+		if got := edit.revisedWorkbookBody(parts, next); got != edit.body {
+			t.Fatal("overwrote an unrelated summary")
+		}
+	}
+	edit.sheet = "其他"
+	if got := edit.revisedWorkbookBody(old, next); got != edit.body {
+		t.Fatal("overwrote the summary for a different sheet")
+	}
+}
+
 func TestAnchorTextAndCSVPreserveOtherContent(t *testing.T) {
 	ctx := t.Context()
 	text, err := textAnchor([]byte("first\r\n\r\nsecond\r\n\r\n  third"), 2)

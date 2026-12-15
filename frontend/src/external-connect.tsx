@@ -194,6 +194,14 @@ export function ExternalConnect({ teams, preferredTeam, refresh, openConversatio
     if (test.status === "passed") await refresh();
   }
 
+  function followTrial(action: "check" | "cancel") {
+    if (!connection || trial?.status !== "remote") return;
+    void run(async () => {
+      const result = await api<Test>(`agents/${connection.id}/evidence/${trial.id}/receipt`, "POST", { action });
+      await showTest({ ...result, id: trial.id });
+    });
+  }
+
   function verifyConnection() {
     if (!connection || !active) return;
     void run(async () => {
@@ -316,10 +324,9 @@ export function ExternalConnect({ teams, preferredTeam, refresh, openConversatio
         {trial?.output && <pre className="external-reply">{trial.output}</pre>}
         {trial?.status === "remote" && <>
           <p>服务已接收任务。查询会沿用这次的任务编号。</p>
-          <button type="button" disabled={busy} onClick={() => void run(async () => {
-            const result = await api<Test>(`agents/${connection.id}/evidence/${trial.id}/receipt`, "POST", { action: "check" });
-            await showTest({ ...result, id: trial.id });
-          })}>查询答复</button>
+          <button type="button" disabled={busy} onClick={() => followTrial("check")}>查询答复</button>
+          {active?.activeTrial === trial.id && active.canCancelTrial &&
+            <button type="button" disabled={busy} onClick={() => followTrial("cancel")}>取消远端任务</button>}
         </>}
         {phase !== "draft" && <div className="row">
           <button type="button" onClick={() => openConversation(active)}>在对话中使用</button>

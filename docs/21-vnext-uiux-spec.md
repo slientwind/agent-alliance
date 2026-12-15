@@ -1,10 +1,14 @@
 # Agent Alliance vNext 交互与视觉设计规范
 
-团队体验基线 · 2026 年 12 月 14 日 · [产品与信息架构](18-vnext-product-ia.md) · [技术契约](20-vnext-technical-architecture.md) · [全栈验收](23-vnext-browser-test-plan.md) · [对话驱动 E2E Case](25-conversational-e2e-test-cases.md)
+团队体验基线 · 2026 年 12 月 15 日 · [产品与信息架构](18-vnext-product-ia.md) · [技术契约](20-vnext-technical-architecture.md) · [全栈验收](23-vnext-browser-test-plan.md) · [对话驱动 E2E Case](25-conversational-e2e-test-cases.md)
 
 [打开团队工作台](../design-lab/workbench/index.html#home) · [报价助手](../design-lab/workbench/index.html#task/042/flow/1) · [用量与预算](../design-lab/workbench/index.html#admin/usage) · [启动方式](../AGENTS.md)
 
 **正式应用路由**　原型的 `#home`、`#tasks`、`#inbox` 分别对应 `/chat`、`/tasks`、`/inbox`。对话进入 `/chat/{项目 ID}`，用 `?plan=3&step=1`、`?artifact={成果 ID}&version=1` 或 `?view=activity` 恢复方案步骤、指定版本或成员记录。过期步骤提示返回当前方案，历史版本隐藏审签按钮。有独立内容审核人时，只有其当前版本画布显示审核操作。从待办发起修订后转到同一成果的最新版本，刷新不会重复提交。三类目录对应 `/agents`、`/tools`、`/skills`，知识与资料为 `/knowledge`，团队管理为 `/team`。企业管理沿用 `/admin`。具体差异和实屏见[逐屏验收记录](26-workbench-acceptance.md)。
+
+**正式应用状态与恢复**　桌面侧栏开关声明受控区域与展开状态。深链失去访问权后退出原项目，重新加载可用空间。对话和独立服务累计最多 4 张图片，每张不超过 3 MiB，合计不超过 6 MiB。超限保留原选择并拒绝本批。方案的[个人偏好失效](evidence/browser-20261215/TC-021-pinned-pref-mobile.png)时，禁用确认执行，提示重新选择或取消采用后保存。并发修订出现[版本冲突](evidence/browser-20261215/TC-026-conflict-retains-draft-mobile.png)时保留本地草稿。
+
+**正式应用扩展入口**　外部接入草稿的创建者可在测试步骤「查询答复」，远端支持时可[取消远端任务](evidence/browser-20261215/TC-057-async-remote-canceled-mobile.png)。事件命中记录没有项目权限时显示「无对话访问权限」。监控队列只向具备追踪权限的人提供详情入口。重选同一空间保留回归预检结果。完整操作见[浏览器验收记录](27-browser-acceptance.md)。
 
 ## 1. 全站共用的界面
 

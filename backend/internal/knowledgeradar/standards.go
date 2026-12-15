@@ -13,7 +13,7 @@ import (
 const standardAmount = `(-?[0-9][0-9,]{0,17}(?:\.[0-9]{1,10})?)\s*(万元|万人民币|人民币|元|美元|欧元|CNY|RMB|USD|EUR|工作日|天|日|小时|分钟|%|千克|公斤|吨|件|次)(\s*/\s*(?:晚|天|日|月|年|人|笔|次|台|件|吨|千克|公斤))?`
 
 var (
-	standardClause = regexp.MustCompile(`(?i)([\p{L}\p{N}（）()·_\-]{2,42}?)(?:的)?\s*(不得超过|不超过|最高限额|最高|上限|限额|至多|不高于|至少|不得低于|不低于|下限|最低|标准|额度)\s*(?:为|是|按|[:：=]|≤|≥)?\s*` + standardAmount)
+	standardClause = regexp.MustCompile(`(?i)([\p{L}\p{N}（）()·_\-]{2,42}?)(?:的)?\s*(不得超过|不超过|最高限额|最高|上限|限额|至多|不高于|至少|不得低于|不低于|下限|最低|标准|额度|≤|≥|<=|>=)\s*(?:为|是|按|[:：=]|≤|≥)?\s*` + standardAmount)
 	standardCell   = regexp.MustCompile(`(?i)^\s*(?:[¥￥])?\s*` + standardAmount + `\s*$`)
 	sectionPrefix  = regexp.MustCompile(`^第[一二三四五六七八九十百0-9]+[条章节]\s*`)
 )
@@ -24,7 +24,7 @@ type standardClaim struct {
 
 func standardComparator(value string) string {
 	switch value {
-	case "至少", "不得低于", "不低于", "下限", "最低":
+	case "至少", "不得低于", "不低于", "下限", "最低", "≥", ">=":
 		return "lower"
 	case "标准", "额度":
 		return "exact"

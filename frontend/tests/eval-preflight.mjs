@@ -31,6 +31,9 @@ try {
   });
   await page.goto("/admin/models");
   const panel = page.getByRole("region", { name: "黄金回归体检" });
+  await panel.getByLabel("体检集").locator('option[value="suite-fixture"]').waitFor({ state: "attached" });
+  await panel.getByLabel("团队空间").selectOption("team-space");
+  assert.equal(await panel.getByLabel("体检集").inputValue(), "suite-fixture");
   await panel.getByLabel("候选模型").selectOption("candidate");
   await panel.getByRole("button", { name: "运行回归体检" }).click();
   await panel.getByText("100% → 0%").waitFor();

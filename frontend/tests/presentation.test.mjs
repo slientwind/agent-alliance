@@ -10,10 +10,26 @@ before(async () => {
 });
 after(async () => { await server.close(); });
 
+test("picture limits count the entire selection and ignore documents", async () => {
+  const { pictureLimitError } = await server.ssrLoadModule("/src/attachment-data.ts");
+  const picture = { name: "标签.PNG", size: 3 * 1024 * 1024 };
+  const small = { name: "label.jpeg", size: 1 };
+  assert.equal(pictureLimitError([picture, picture, { name: "a.pdf", size: picture.size }]), "");
+  assert.equal(pictureLimitError(Array(4).fill(small)), "");
+  assert.match(pictureLimitError(Array(5).fill(small)), /4 张/);
+  assert.match(pictureLimitError([picture, picture, small]), /6 MiB/);
+  assert.match(pictureLimitError([{ ...picture, size: picture.size + 1 }]), /3 MiB/);
+});
+
 test("model prices round trip in micro-yuan without binary floating point", async () => {
   const { exactCny, microCny } = await server.ssrLoadModule("/src/format-money.ts");
   assert.equal(microCny("9007199254.740993"), "9007199254740993");
   assert.equal(exactCny("9007199254740993"), "¥9,007,199,254.740993");
+  assert.equal(exactCny("12600.000000"), "¥0.012600");
+  assert.equal(exactCny("-9007199254740993.00"), "−¥9,007,199,254.740993");
+  assert.equal(exactCny("0.000000"), "¥0.000000");
+  assert.equal(exactCny("123.45"), "—");
+  assert.equal(exactCny(""), "—");
   assert.equal(microCny("0"), "0");
   assert.throws(() => microCny("1.0000001"), /6 位/);
   assert.throws(() => microCny("-0.01"));

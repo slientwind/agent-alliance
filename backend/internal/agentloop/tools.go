@@ -33,13 +33,18 @@ var registeredTools = []registeredTool{
 	{"read_sources", "查找已选资料中匹配关键词的原文片段，返回资料编号和版本。",
 		`{"type":"object","properties":{"query":{"type":"string","maxLength":80}},"required":["query"],"additionalProperties":false}`, harness.ReadOnly, capability.Knowledge},
 	{"create_docx", "按给定内容生成 Word 文档。", documentSchema, harness.FileGeneration, capability.Office},
-	{"create_xlsx", "按给定内容生成 Excel 文档。", documentSchema, harness.FileGeneration, capability.Office},
-	{"create_pptx", "按给定内容生成 PowerPoint 文档。", documentSchema, harness.FileGeneration, capability.Office},
+	{"create_xlsx", "按给定内容生成 Excel 文档。", chartDocumentSchema, harness.FileGeneration, capability.Office},
+	{"create_pptx", "按给定内容生成 PowerPoint 文档。", chartDocumentSchema, harness.FileGeneration, capability.Office},
 	{"aggregate_csv", "对已选表格按指定分组和金额字段执行确定性汇总。",
 		`{"type":"object","properties":{"group":{"type":"string"},"amount":{"type":"string"},"filterColumn":{"type":"string"},"filterValue":{"type":"string"}},"required":["group","amount"],"additionalProperties":false}`, harness.FileGeneration, capability.Office},
 }
 
-const documentSchema = `{"type":"object","properties":{"title":{"type":"string","maxLength":200},"content":{"type":"string","maxLength":32000},"templateId":{"type":"string","description":"所选官方母版编号，省略时使用空间默认母版"},"fields":{"type":"object","additionalProperties":{"type":"string"}}},"required":["title","content"],"additionalProperties":false}`
+const (
+	documentBase        = `{"type":"object","properties":{"title":{"type":"string","maxLength":200},"content":{"type":"string","maxLength":32000}`
+	documentOptions     = `,"templateId":{"type":"string","description":"所选官方母版编号，省略时使用空间默认母版"},"fields":{"type":"object","additionalProperties":{"type":"string"}}},"required":["title","content"],"additionalProperties":false}`
+	documentSchema      = documentBase + documentOptions
+	chartDocumentSchema = documentBase + `,"chart":{"type":"string","enum":["column"],"description":"无母版时可选原生柱状图。content 必须是带表头的两列 CSV（分类,数值），最多 40 项。"}` + documentOptions
+)
 
 var searchTool = resources.ToolDefinition{Type: "function", Function: resources.ToolSchema{
 	Name: "web_search", Description: "用用户单独填写的公开关键词搜索网页。返回网页标题、链接和摘要。无需提交参数。",
@@ -405,11 +410,11 @@ func invokeTrusted(ctx context.Context, task toolWork) (resources.Reply, error) 
 		}
 		return resources.Reply{Text: sourceExcerpts(task.sources, strings.TrimSpace(args.Query))}, nil
 	case "create_docx", "create_xlsx", "create_pptx":
-		args, err := readDocumentInput(task.args)
+		args, err := readDocumentInput(task.args, task.name)
 		if err != nil || args.TemplateID != "" || len(args.Fields) > 0 {
 			return resources.Reply{}, harness.ErrToolArguments
 		}
-		model := resources.Model{Tool: &resources.Tool{Operation: strings.TrimPrefix(task.name, "create_"), Config: map[string]string{"title": args.Title}}, ToolInput: args.Content}
+		model := resources.Model{Tool: &resources.Tool{Operation: strings.TrimPrefix(task.name, "create_"), Config: map[string]string{"title": args.Title, "chart": args.Chart}}, ToolInput: args.Content}
 		return model.Generate(ctx, nil)
 	case "aggregate_csv":
 		var args struct{ Group, Amount, FilterColumn, FilterValue string }

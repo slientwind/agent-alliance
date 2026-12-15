@@ -224,11 +224,12 @@ func (s Server) hits(w http.ResponseWriter, r *http.Request, u identity.Member) 
 	}
 	var items []byte
 	err := s.DB.QueryRow(r.Context(), `select coalesce(jsonb_agg(jsonb_build_object('id',b.id,'firstAt',b.first_at,
-	 'lastAt',b.last_at,'readyAt',b.ready_at,'hits',b.hits,'status',b.status,'runId',b.run_id,'projectId',r.project_id,'resultCode',b.result_code)
+	 'lastAt',b.last_at,'readyAt',b.ready_at,'hits',b.hits,'status',b.status,'runId',r.id,'projectId',r.project_id,'resultCode',b.result_code)
 	 order by b.last_at desc,b.id),'[]'::jsonb) from (
 	   select b.* from event_trigger_batches b join event_triggers t on t.id=b.trigger_id
 	    where (t.id,t.space_id)=($1,$2) and space_role(t.space_id,$3)='space_admin'
-	    order by b.last_at desc,b.id limit 100)b left join runs r on r.id=b.run_id`, id, space, u.ID).Scan(&items)
+	    order by b.last_at desc,b.id limit 100)b left join runs r on r.id=b.run_id
+	     and exists(select from project_members pm where pm.project_id=r.project_id and pm.member_id=$3)`, id, space, u.ID).Scan(&items)
 	if err != nil {
 		return err
 	}

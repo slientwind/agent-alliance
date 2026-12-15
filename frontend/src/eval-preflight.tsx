@@ -114,6 +114,7 @@ export function EvaluationPanel({ models = [], fixedSpace, initialKind = "model"
     <h2>黄金回归体检</h2>
     {error && <p role="alert">{error}</p>}
     {!fixedSpace && <label>团队空间<select value={space} onChange={event => {
+      if (event.target.value === space) return;
       setSpace(event.target.value); setSuite(""); setSuites([]); setRuns([]);
     }}><option value="">选择团队空间</option>{spaces.map(item => <option key={item.id} value={item.id}>{item.name}</option>)}</select></label>}
     {space && <>

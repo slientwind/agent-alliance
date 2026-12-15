@@ -8,13 +8,17 @@ try {
   page.on("pageerror", error => errors.push(error.message));
   const team = { id: "stock", spaceId: "team-space", spaceKind: "team", title: "团队库存巡检", owner: "owner", reviewer: "owner", revision: 1, stage: "draft", planVersion: 0 };
   const personal = { ...team, id: "personal", spaceId: "personal-space", spaceKind: "personal", title: "个人草稿整理" };
-  let submitted;
+  let submitted, deniedReads = 0;
   await page.route("**/api/**", route => {
     const request = route.request();
     const path = new URL(request.url()).pathname;
     if (path === "/api/projects" && request.method() === "POST") {
       submitted = request.postDataJSON();
       return route.fulfill({ status: 201, json: { id: team.id } });
+    }
+    if (path === "/api/projects/private") {
+      deniedReads++;
+      return route.fulfill({ status: 404, json: { error: "对象不存在或无权访问" } });
     }
     const fixture = {
       "/api/instance": { initialized: true, name: "测试企业" },
@@ -59,6 +63,12 @@ try {
   await page.locator(".composer").getByRole("button", { name: "发起协作任务", exact: true }).click();
   await page.waitForURL("**/chat/stock");
   assert.deepEqual(submitted, { goal: "按团队知识核对库存", team: "stock-team", space: "team-space", collaboration: { members: [{ email: "review@example.invalid", role: "reviewer" }] } });
+  await page.goto("/chat/private");
+  await page.waitForURL("**/chat");
+  await page.waitForLoadState("networkidle");
+  assert.equal(deniedReads, 1);
+  assert.equal(await page.getByRole("alert").innerText(), "对象不存在或无权访问");
+  await page.getByRole("region", { name: "最近对话" }).waitFor();
   assert.deepEqual(errors, []);
 } finally {
   await browser.close();
