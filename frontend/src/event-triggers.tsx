@@ -4,6 +4,7 @@ import { api } from "./client";
 import type { SpaceOption } from "./eval-preflight";
 import type { PublishedAssistant } from "./studio-client";
 import "./knowledge-workbench.css";
+import "./admin-monitor.css";
 
 type Person = { id: string; name: string };
 type Connector = { id: string; name: string; enabled: boolean };
@@ -14,10 +15,10 @@ type Trigger = {
   maintainerId: string; enabled: boolean; revision: number;
 };
 type Hit = {
-  id: string; firstAt: string; lastAt: string; readyAt: string; hits: number; status: string; projectId?: string; resultCode?: string;
+  id: string; firstAt: string; lastAt: string; readyAt: string; hits: number; deliveries: number | null; status: string; projectId?: string; resultCode?: string;
 };
 type Credentials = { webhookPath: string; secret: string };
-const results: Record<string, string> = { queued: "等待合并", started: "已启动", completed: "已完成", failed: "执行失败", revoked: "配置已撤销" };
+const results: Record<string, string> = { queued: "等待合并", started: "已启动", approval: "待写回审批", completed: "已完成", failed: "执行失败", revoked: "配置已撤销" };
 const time = new Intl.DateTimeFormat("zh-CN", { dateStyle: "short", timeStyle: "medium" });
 
 export function EventTriggers({ spaces, preferred, actor, openProject }: {
@@ -212,13 +213,13 @@ function EventHits({ path, openProject }: { path: string; openProject: (id: stri
     {!hits && !error && <p role="status">正在读取命中记录…</p>}
     {hits?.length === 0 && <p>暂无命中记录。</p>}
     {!!hits?.length && <div className="admin-table"><table>
-      <thead><tr><th>状态</th><th>合并次数</th><th>最近命中</th><th>处理</th></tr></thead>
+      <thead><tr><th scope="col">状态</th><th scope="col">投递次数</th><th scope="col">去重命中数</th><th scope="col">最近命中</th><th scope="col">处理</th></tr></thead>
       <tbody>{hits.map(hit => <tr key={hit.id}>
-        <td>{results[hit.status] || hit.status}</td><td>{hit.hits}</td>
+        <td>{results[hit.status] || hit.status}</td><td>{hit.deliveries ?? "未记录"}</td><td>{hit.hits}</td>
         <td>{time.format(new Date(hit.lastAt))}</td>
         <td>{hit.projectId ? <button type="button" onClick={() => openProject(hit.projectId!)}>打开对话</button> :
           hit.status === "queued" ? time.format(new Date(hit.readyAt)) :
-          hit.status === "started" || hit.status === "completed" ? "无对话访问权限" :
+          hit.status === "started" || hit.status === "approval" || hit.status === "completed" ? "无对话访问权限" :
           hit.resultCode === "binding_changed" ? "授权或配置已变更" : hit.resultCode === "task_unavailable" ? "暂时无法创建任务" : "—"}</td>
       </tr>)}</tbody>
     </table></div>}

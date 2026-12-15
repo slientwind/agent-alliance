@@ -224,7 +224,9 @@ func (s Server) hits(w http.ResponseWriter, r *http.Request, u identity.Member) 
 	}
 	var items []byte
 	err := s.DB.QueryRow(r.Context(), `select coalesce(jsonb_agg(jsonb_build_object('id',b.id,'firstAt',b.first_at,
-	 'lastAt',b.last_at,'readyAt',b.ready_at,'hits',b.hits,'status',b.status,'runId',r.id,'projectId',r.project_id,'resultCode',b.result_code)
+	 'lastAt',b.last_at,'readyAt',b.ready_at,'hits',b.hits,'deliveries',b.hits+b.repeated_deliveries,
+  'status',case when b.status='started' and exists(select from pending_system_mutations m where m.run_id=b.run_id and m.status='pending')
+    then 'approval' else b.status end,'runId',r.id,'projectId',r.project_id,'resultCode',b.result_code)
 	 order by b.last_at desc,b.id),'[]'::jsonb) from (
 	   select b.* from event_trigger_batches b join event_triggers t on t.id=b.trigger_id
 	    where (t.id,t.space_id)=($1,$2) and space_role(t.space_id,$3)='space_admin'

@@ -752,6 +752,15 @@ function activity(t) {
 const connectorKey = (index) => [db.space, db.role, index].join("/");
 const needsAuthorization = (index) => !!db.revoked?.[connectorKey(index)];
 
+function loanDemo() {
+  if (db.space !== "team" || !manager()) return "";
+  const loan = db.stockLoan;
+  if (!loan || Date.parse(loan.expires) <= Date.now())
+    return button("loan-open", "跨团队只读借用");
+  return "<p>只读借用 · " + esc(loan.project) + " · 截至 " + esc(loan.expires.replace("T", " ")) + "</p>" +
+    button("loan-check", "核对借用权限") + button("loan-revoke", "撤销借用");
+}
+
 function resourcesPage() {
   const kbList = visibleKnowledge();
   const connectors = [
@@ -841,6 +850,7 @@ function resourcesPage() {
             (needsAuthorization(i)
               ? button("conn-authorize:" + i, "授权当前员工", "btn", "ShieldCheck")
               : button("conn-test:" + i, "测试行权限连通", "btn", "ShieldCheck")) +
+            (i === 1 ? loanDemo() : "") +
             "</div></article>",
         )
         .join("") +
@@ -1324,6 +1334,41 @@ function handle(act) {
       unsentGoal = (unsentGoal ? unsentGoal + "\n" : "") + "整理《冬季冷链包装保温标准》初稿并请许禾核对补齐，完成后归档至团队知识库。";
       goto("home");
       requestAnimationFrame(() => $("homeGoalText")?.focus());
+      break;
+    case "loan-open":
+      if (!manager() || db.space !== "team") break;
+      modal("跨团队只读借用",
+        '<p>仓库库存与补货周期视图 · 仅限目标项目，仍按员工及部门行权限取数，不含写回。</p>' +
+        '<form id="loanForm"><label>目标项目<input name="project" required maxlength="64" value="运营组 · 补货计划 063"></label>' +
+        '<label>授权截止时间<input name="expires" type="datetime-local" required></label></form>',
+        button("loan-save", "授权只读借用", "primary"));
+      break;
+    case "loan-save": {
+      const form = $("loanForm");
+      if (!manager() || db.space !== "team" || !form?.reportValidity()) break;
+      const data = Object.fromEntries(new FormData(form));
+      if (!data.project.trim() || !(Date.parse(data.expires) > Date.now())) {
+        toast("请核对目标项目和截止时间");
+        break;
+      }
+      db.stockLoan = data;
+      save();
+      closeModal();
+      render();
+      break;
+    }
+    case "loan-check":
+      if (!manager() || db.space !== "team") break;
+      toast(!needsAuthorization(1) && Date.parse(db.stockLoan?.expires) > Date.now()
+        ? "项目只读借用有效 · 仅本人及当前部门" : "授权已变化，请重新核对执行条件");
+      render();
+      break;
+    case "loan-revoke":
+      if (!manager() || db.space !== "team") break;
+      delete db.stockLoan;
+      save();
+      render();
+      toast("借用已撤销，未执行的取数将被阻止");
       break;
     case "conn-test":
       if (needsAuthorization(b)) break;

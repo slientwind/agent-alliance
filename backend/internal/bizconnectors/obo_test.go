@@ -149,13 +149,93 @@ func TestEmployeeOAuthExchangeAndRowScope(t *testing.T) {
 		t.Fatalf("model could override employee filter: %v", err)
 	}
 	query.Filters = nil
+	t.Run("project loan checks membership version expiry and revocation", func(t *testing.T) {
+		actor := actors[1].ID
+		team, project, other, loan := uuid.NewString(), uuid.NewString(), uuid.NewString(), uuid.NewString()
+		exec("insert into teams(id,name) values($1,$1::uuid::text)", team)
+		exec("insert into team_members(team_id,member_id) values($1,$2)", team, actor)
+		for _, id := range []string{project, other} {
+			exec("insert into projects(id,owner,team_id,final_reviewer,title,plan_version) values($1,$2,$3,$2,'Borrow',1)", id, actor, team)
+			exec("insert into project_memberships(project_id,member_id,can_review) values($1,$2,true)", id, actor)
+			exec("insert into plans(project_id,version,brief,confirmed_by) values($1,1,'Borrow',$2)", id, actor)
+		}
+		var destination string
+		if err := db.QueryRow(ctx, "select id from spaces where team_id=$1", team).Scan(&destination); err != nil {
+			t.Fatal(err)
+		}
+		start := func(id string) string {
+			run := uuid.NewString()
+			exec(`insert into runs(id,project_id,plan_version,actor,status,charge_team,request_key,request_hash,max_calls)
+   values($1,$2,1,$3,'running',$4,$1::uuid::text,$5,4)`, run, id, actor, team, web.Hash(run))
+			return run
+		}
+		old := start(project)
+		end := time.Now().Add(time.Hour).UTC().Truncate(time.Second)
+		change := func(method string, who int) error {
+			w, r := request(method, "", map[string]any{"view": viewID, "project": project, "viewRevision": 1, "connectorRevision": 1, "expiresAt": end})
+			r.SetPathValue("loan", loan)
+			return s.changeViewLoan(w, r, actors[who])
+		}
+		if change("PUT", 1) == nil {
+			t.Fatal("non-admin granted access")
+		}
+		for range 2 {
+			if err := change("PUT", 0); err != nil {
+				t.Fatal(err)
+			}
+		}
+		run := start(project)
+		check := func(run string, want int) {
+			t.Helper()
+			rows, err := s.RunViews(ctx, destination, actor, run)
+			if err != nil || len(rows) != want {
+				t.Fatalf("got %d, want %d: %v", len(rows), want, err)
+			}
+		}
+		check(old, 0)
+		check(start(other), 0)
+		check(run, 1)
+		if _, err := s.QueryView(ctx, destination, actor, query); err == nil {
+			t.Fatal("project grant leaked into space")
+		}
+		result, err := s.QueryRunView(ctx, destination, actor, run, query)
+		if err != nil || len(result.Rows) != 1 || result.Rows[0]["total"] != json.Number("81") || !result.Provenance.ActorOnly {
+			t.Fatalf("OBO not applied: %+v %v", result, err)
+		}
+		exec("update business_view_loans set granted_at=now()-interval '2 minutes',expires_at=now()-interval '1 minute' where id=$1", loan)
+		check(run, 0)
+		exec("update business_view_loans set expires_at=$2 where id=$1", loan, end)
+		exec("update members set department_id=null where id=$1", actor)
+		check(run, 0)
+		exec("update members set department_id=$2 where id=$1", actor, department)
+		check(run, 1)
+		for range 2 {
+			if err := change("DELETE", 0); err != nil {
+				t.Fatal(err)
+			}
+		}
+		check(run, 0)
+		if change("PUT", 0) == nil {
+			t.Fatal("stale replay restored grant")
+		}
+		loan = uuid.NewString()
+		if err := change("PUT", 0); err != nil {
+			t.Fatal(err)
+		}
+		check(run, 0)
+		fresh := start(project)
+		check(fresh, 1)
+		exec("update semantic_data_views set revision=revision+1 where id=$1", viewID)
+		check(fresh, 0)
+	})
+
 	revokeDuringRequest.Store(true)
 	if _, err := s.QueryView(ctx, space, actors[0].ID, query); err != ErrUnavailable {
 		t.Fatalf("revoked request returned rows: %v", err)
 	}
 	revokeDuringRequest.Store(false)
 	exec("update members set department_id=null where id=$1", actors[1].ID)
-	if _, err := s.QueryView(ctx, space, actors[1].ID, query); err != ErrUnavailable || readRequests.Load() != 3 {
+	if _, err := s.QueryView(ctx, space, actors[1].ID, query); err != ErrUnavailable || readRequests.Load() != 4 {
 		t.Fatalf("department transfer retained the former grant: %v", err)
 	}
 	exec("update members set department_id=$2 where id=$1", actors[1].ID, department)
@@ -169,7 +249,7 @@ func TestEmployeeOAuthExchangeAndRowScope(t *testing.T) {
 	if err := db.QueryRow(ctx, "select count(*) from audit_events where actor=$1 and action='business.obo.revoke' and subject=$2", actors[1].ID, cID).Scan(&audits); err != nil || audits != 1 {
 		t.Fatalf("expected one revocation audit: %d %v", audits, err)
 	}
-	if _, err := s.QueryView(ctx, space, actors[1].ID, query); err != ErrUnavailable || readRequests.Load() != 3 {
+	if _, err := s.QueryView(ctx, space, actors[1].ID, query); err != ErrUnavailable || readRequests.Load() != 4 {
 		t.Fatal("explicit revocation retained access")
 	}
 }

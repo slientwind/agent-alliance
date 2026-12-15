@@ -206,7 +206,7 @@ export function AutomationSchedules({ teams, tiers, openProject, seed, seedOpene
 
   return (
     <section aria-labelledby="automation-heading">
-      <div className="heading">
+      <div className="actions">
         <h2 id="automation-heading">定时委托</h2>
         <button type="button" disabled={busy || !!draft || !teams.length || !tiers.length} onClick={() => {
           setRequestKey(crypto.randomUUID());

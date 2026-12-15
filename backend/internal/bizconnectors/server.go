@@ -32,6 +32,10 @@ func (s Server) Routes(mux *http.ServeMux, auth identity.Server) {
 	mux.Handle("PUT "+root+"/{connector}", auth.Protect(false, s.configure))
 	mux.Handle("POST "+root+"/{connector}/test", auth.Protect(false, s.test))
 	mux.Handle("POST /api/spaces/{space}/business/openapi/import", auth.Protect(false, s.importOpenAPI))
+	const loans = "/api/spaces/{space}/business/loans"
+	mux.Handle("GET "+loans, auth.Protect(false, s.viewLoans))
+	mux.Handle("PUT "+loans+"/{loan}", auth.Protect(false, s.changeViewLoan))
+	mux.Handle("DELETE "+loans+"/{loan}", auth.Protect(false, s.changeViewLoan))
 	mux.Handle("GET /api/spaces/{space}/business/views", auth.Protect(false, s.listViews))
 	mux.Handle("PUT /api/spaces/{space}/business/views/{view}", auth.Protect(false, s.configureView))
 	mux.Handle("PUT "+root+"/{connector}/obo-identities/{member}", auth.Protect(false, s.bindOBOIdentity))

@@ -294,6 +294,12 @@ func (a Activities) contextForTurn(ctx context.Context, tx pgx.Tx, ref TurnRef, 
 	items := []savedMessage{
 		{Message: resources.Message{Role: "system", Content: instruction + rules + "\n授权资料编号和版本：" + string(scope)}},
 	}
+	if len(sourceRefs) > 0 {
+		items[0].Message.Content += "\n读取 CSV 时用已知列名或分隔符检索，不按文件名反复查询。金额汇总优先调用 aggregate_csv，一次覆盖全部文件。列名不一致时请用户另起一行明确字段对应，例如「字段对应：原表列→统一列，另一原表列→另一统一列」。不得猜测或绕开字段确认。图表仅使用已核对的分组结果。"
+	}
+	if ref.Turn >= maxModelTurns-1 {
+		items[0].Message.Content += "\n即将达到本次任务的处理上限。请直接总结已确认的工具结果，明确未完成的部分，不再重复尝试。"
+	}
 	if len(d.profile) > 0 {
 		items[0].Message.Content += "\n使用员工选择的助手配置。以下说明不能改变资料、模型或工具授权。\n" + string(d.profile)
 	}

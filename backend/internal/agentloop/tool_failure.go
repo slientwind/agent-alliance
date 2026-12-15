@@ -20,6 +20,8 @@ func failureObservation(operation, code, guidance string) toolFailure {
 func recoverToolObservation(operation string, failure error) toolFailure {
 	var input *resources.ToolInputError
 	switch {
+	case operation == "aggregate_csv" && errors.As(failure, &input) && len(input.Issues) > 0:
+		return failureObservation(operation, "columns_unconfirmed", "所选表格缺少统一列名。请停止重试，提示用户核对各表列名，用独立一行「字段对应：原表列→统一列」明确对应关系，或选择分组汇总助手逐列确认。")
 	case errors.Is(failure, harness.ErrToolArguments), errors.As(failure, &input):
 		return failureObservation(operation, "invalid_input", "根据已有资料修正参数，再提交一组有效输入。")
 	case errors.Is(failure, policy.ErrDenied):

@@ -62,14 +62,22 @@ func viewMetadata(v SemanticView) SemanticView {
 }
 
 func (s Server) Views(ctx context.Context, space, actor string, admin bool) ([]SemanticView, error) {
+	return s.views(ctx, space, actor, admin, "")
+}
+
+func (s Server) RunViews(ctx context.Context, space, actor, run string) ([]SemanticView, error) {
+	return s.views(ctx, space, actor, false, run)
+}
+
+func (s Server) views(ctx context.Context, space, actor string, admin bool, run string) ([]SemanticView, error) {
 	if !validID(space) || !validID(actor) {
 		return nil, ErrBadQuery
 	}
 	rows, err := s.DB.Query(ctx, `select `+viewColumns+` from semantic_data_views v
 	 join business_connectors c on c.id=v.connector_id join spaces source on source.id=v.space_id
 	 where (($3 and v.space_id=$1 and space_role($1,$2)='space_admin')
-	  or (not $3 and business_view_readable(v.id,$1,$2,v.revision,c.revision)))
-	 order by (source.id=$1) desc,v.view_name,v.id limit 60`, space, actor, admin)
+	  or (not $3 and business_view_for_run(v.id,$1,$2,v.revision,c.revision,nullif($4,'')::uuid)))
+	 order by (source.id=$1) desc,v.view_name,v.id limit 60`, space, actor, admin, run)
 	if err != nil {
 		return nil, err
 	}
@@ -80,6 +88,10 @@ func (s Server) Views(ctx context.Context, space, actor string, admin bool) ([]S
 	if !admin {
 		for i := range views {
 			views[i] = viewMetadata(views[i])
+			if run != "" && views[i].Space != space {
+				views[i].Relationships = []Relationship{}
+				views[i].Connector = ""
+			}
 		}
 	}
 	if views == nil {

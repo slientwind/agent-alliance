@@ -1,4 +1,5 @@
 import { useEffect, useState, type FormEvent } from "react";
+import { BusinessLoans } from "./business-loans";
 import { Database, Plug } from "lucide-react";
 import { api, RequestError } from "./client";
 import type { KnowledgeScope } from "./knowledge-workbench";
@@ -81,6 +82,11 @@ export function BusinessWorkspace({ space }: KnowledgeScope) {
         </details>
       </li>)}</ul>
     </section>
+    {admin && <BusinessLoans key={base} base={base} views={views.flatMap(view => {
+      const source = connectors.find(item => item.id === view.connectorId);
+      return source?.enabled && source.authMode === "obo" && view.spaceId === space.id && view.enabled &&
+        ["public", "internal"].includes(view.sensitivity) ? [{ ...view, connectorRevision: source.revision }] : [];
+    })} />}
     {editView && <ViewEditor base={base} key={editView.id} view={editView} connectors={connectors}
       close={() => setEditView(undefined)} saved={() => { setEditView(undefined); setVersion(value => value + 1); }} />}
   </div>;

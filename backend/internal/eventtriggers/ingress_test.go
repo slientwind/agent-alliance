@@ -113,10 +113,10 @@ func TestEventHMACFiltersDeduplicatesAndCoalescesConcurrentHits(t *testing.T) {
 		})
 	}
 	group.Wait()
-	var batches, hits, eventCount int
-	if err := db.QueryRow(ctx, `select count(*),sum(hits),(select count(*) from event_trigger_deliveries where trigger_id=$1)
-	 from event_trigger_batches where trigger_id=$1`, trigger).Scan(&batches, &hits, &eventCount); err != nil || batches != 1 || hits != 12 || eventCount != 12 {
-		t.Fatalf("storm coalescing or deduplication failed: %d %d %d %v", batches, hits, eventCount, err)
+	var batches, hits, eventCount, deliveries int
+	if err := db.QueryRow(ctx, `select count(*),sum(hits),sum(hits+repeated_deliveries),(select count(*) from event_trigger_deliveries where trigger_id=$1)
+	 from event_trigger_batches where trigger_id=$1`, trigger).Scan(&batches, &hits, &deliveries, &eventCount); err != nil || deliveries != 24 || batches != 1 || hits != 12 || eventCount != 12 {
+		t.Fatalf("storm coalescing or deduplication failed: %d %d %d deliveries=%d %v", batches, hits, eventCount, deliveries, err)
 	}
 	var batchID string
 	var cipher []byte

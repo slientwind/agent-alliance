@@ -223,25 +223,30 @@ func (s Server) recordEvent(ctx context.Context, id string, revision, cooldown i
 		}
 		if tag.RowsAffected() == 0 {
 			state = "duplicate"
-			return nil
+			// Count the retry against its original batch without changing the
+			// coalescing window, sample, distinct hit count or dispatch state.
+			_, err = tx.Exec(ctx, `update event_trigger_batches b set repeated_deliveries=b.repeated_deliveries+1
+    from event_trigger_deliveries d where (d.trigger_id,d.event_key_hash)=($1,$2) and b.id=d.batch_id`, id, fingerprint)
+			return err
 		}
 		var batch string
 		err = tx.QueryRow(ctx, `select id from event_trigger_batches where trigger_id=$1 and trigger_revision=$2 and status='queued'
 		 and ready_at>clock_timestamp() order by ready_at,id limit 1 for update`, id, revision).Scan(&batch)
 		if err == nil {
 			_, err = tx.Exec(ctx, "update event_trigger_batches set hits=hits+1,last_at=clock_timestamp() where id=$1", batch)
-			return err
+		} else if errors.Is(err, pgx.ErrNoRows) {
+			batch = uuid.NewString()
+			cipher, sealErr := s.Vault.Seal(string(sample), sampleScope(batch))
+			if sealErr != nil {
+				return sealErr
+			}
+			_, err = tx.Exec(ctx, `insert into event_trigger_batches(id,trigger_id,trigger_revision,ready_at,sample_cipher)
+    values($1,$2,$3,clock_timestamp()+make_interval(secs=>$4::int),$5)`, batch, id, revision, cooldown, cipher)
 		}
-		if !errors.Is(err, pgx.ErrNoRows) {
-			return err
-		}
-		batch = uuid.NewString()
-		cipher, err := s.Vault.Seal(string(sample), sampleScope(batch))
 		if err != nil {
 			return err
 		}
-		_, err = tx.Exec(ctx, `insert into event_trigger_batches(id,trigger_id,trigger_revision,ready_at,sample_cipher)
-		 values($1,$2,$3,clock_timestamp()+make_interval(secs=>$4::int),$5)`, batch, id, revision, cooldown, cipher)
+		_, err = tx.Exec(ctx, `update event_trigger_deliveries set batch_id=$3 where (trigger_id,event_key_hash)=($1,$2)`, id, fingerprint, batch)
 		return err
 	})
 	return state, err

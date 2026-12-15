@@ -1728,6 +1728,10 @@ function App() {
             </header>}
           <main className={p ? "chat" : "start"}>
             {err && <p role="alert">{err}</p>}
+            {p?.borrowedViews?.map(view => <small key={view.name + view.expiresAt}>
+              项目只读借用 · {view.name} · 仅本人及当前部门 · 截至 {new Date(view.expiresAt).toLocaleString()}
+            </small>)}
+            {p?.loanUnavailable && <p role="status">项目借用或员工行权限已失效，请重新核对执行条件。</p>}
             {p && linkedArtifact && !canvasArtifact && <p role="alert">成果不存在或访问权限已变化。<button onClick={() => showCanvas()}>返回对话</button></p>}
             {p && streamInterrupted && (
               <p role="status">实时连接中断，正在重新连接。工作仍会在后台运行。</p>

@@ -170,12 +170,16 @@ func makeViewPlan(v SemanticView, q ViewQuery, provenance *QueryProvenance) (vie
 }
 
 func (s Server) QueryView(ctx context.Context, space, actor string, query ViewQuery) (ViewResult, error) {
+	return s.QueryRunView(ctx, space, actor, "", query)
+}
+
+func (s Server) QueryRunView(ctx context.Context, space, actor, run string, query ViewQuery) (ViewResult, error) {
 	var result ViewResult
 	if !validID(query.View) || !validID(space) || !validID(actor) {
 		return result, ErrBadQuery
 	}
 	rows, err := s.DB.Query(ctx, `select `+viewColumns+` from semantic_data_views v join business_connectors c on c.id=v.connector_id
-	 where v.id=$1 and business_view_readable(v.id,$2,$3,v.revision,c.revision)`, query.View, space, actor)
+	 where v.id=$1 and business_view_for_run(v.id,$2,$3,v.revision,c.revision,nullif($4,'')::uuid)`, query.View, space, actor, run)
 	if err != nil {
 		return result, err
 	}
@@ -190,7 +194,17 @@ func (s Server) QueryView(ctx context.Context, space, actor string, query ViewQu
 	provenance := QueryProvenance{View: view.ID, ViewName: view.Name, Source: c.Name, Provider: c.Provider,
 		From: query.From, Until: query.Until, Access: "按当前空间成员权限", Filters: []string{}, Formulas: map[string]string{},
 		Sensitivity: view.Sensitivity, ViewRevision: view.Revision, SourceRevision: c.Revision}
-	standard, err := glossary.ResolveMetrics(ctx, s.DB, space, actor, query.Metrics)
+	metricSpace := space
+	if view.Space != space && run != "" {
+		var borrowed bool
+		if err := s.DB.QueryRow(ctx, "select kind='team' from spaces where id=$1", view.Space).Scan(&borrowed); err != nil {
+			return result, err
+		}
+		if borrowed {
+			metricSpace = view.Space
+		}
+	}
+	standard, err := glossary.ResolveMetrics(ctx, s.DB, metricSpace, actor, query.Metrics)
 	if err != nil {
 		return result, err
 	}
@@ -220,14 +234,17 @@ func (s Server) QueryView(ctx context.Context, space, actor string, query ViewQu
 			return result, err
 		}
 		provenance.Access = "仅限获授权的本人及当前部门记录"
+		if metricSpace != space {
+			provenance.Access = "项目只读借用 · " + provenance.Access
+		}
 		provenance.ActorOnly, provenance.OBOGrant = true, plan.identity.Grant
 	} else if len(view.RLS) != 0 {
 		return result, ErrUnavailable
 	}
 	var readable bool
-	const accessCheck = `select business_view_readable($1,$2,$3,$4,$5)
+	const accessCheck = `select business_view_for_run($1,$2,$3,$4,$5,nullif($8,'')::uuid)
 	 and ($6='' or business_obo_grant_usable($7,$3,nullif($6,'')::uuid))`
-	err = s.DB.QueryRow(ctx, accessCheck, view.ID, space, actor, view.Revision, c.Revision, plan.identity.Grant, c.ID).Scan(&readable)
+	err = s.DB.QueryRow(ctx, accessCheck, view.ID, space, actor, view.Revision, c.Revision, plan.identity.Grant, c.ID, run).Scan(&readable)
 	if err != nil || !readable {
 		return result, ErrUnavailable
 	}
@@ -239,11 +256,11 @@ func (s Server) QueryView(ctx context.Context, space, actor string, query ViewQu
 	if err != nil {
 		return ViewResult{}, err
 	}
-	err = s.DB.QueryRow(ctx, accessCheck, view.ID, space, actor, view.Revision, c.Revision, plan.identity.Grant, c.ID).Scan(&readable)
+	err = s.DB.QueryRow(ctx, accessCheck, view.ID, space, actor, view.Revision, c.Revision, plan.identity.Grant, c.ID, run).Scan(&readable)
 	if err != nil || !readable {
 		return ViewResult{}, ErrUnavailable
 	}
-	if latest, err := glossary.ResolveMetrics(ctx, s.DB, space, actor, query.Metrics); err != nil || !maps.Equal(latest, standard) {
+	if latest, err := glossary.ResolveMetrics(ctx, s.DB, metricSpace, actor, query.Metrics); err != nil || !maps.Equal(latest, standard) {
 		return ViewResult{}, ErrUnavailable
 	}
 	provenance.Truncated = len(result.Rows) > plan.limit

@@ -32,7 +32,7 @@ func (a Activities) addBusinessTools(ctx context.Context, ref TurnRef, data runD
 	var available bool
 	err := a.DB.QueryRow(ctx, `select exists(select from runs r join projects p on p.id=r.project_id
 	 join semantic_data_views v on true join business_connectors c on c.id=v.connector_id
-	 where r.id=$1 and business_view_readable(v.id,p.space_id,r.actor,v.revision,c.revision))`, ref.RunID).Scan(&available)
+	 where r.id=$1 and business_view_for_run(v.id,p.space_id,r.actor,v.revision,c.revision,r.id))`, ref.RunID).Scan(&available)
 	if err != nil {
 		return err
 	}
@@ -65,7 +65,7 @@ func (a Activities) executeBusinessTool(ctx context.Context, ref ToolRef, task t
 		if err := decodeToolArgs(task.args, new(struct{})); err != nil {
 			return resources.Reply{}, nil, harness.ErrToolArguments
 		}
-		views, err := a.Business.Views(ctx, space, task.actor, false)
+		views, err := a.Business.RunViews(ctx, space, task.actor, ref.RunID)
 		if err != nil {
 			return resources.Reply{}, nil, err
 		}
@@ -94,7 +94,7 @@ func (a Activities) executeBusinessTool(ctx context.Context, ref ToolRef, task t
 	if err := decoder.Decode(&input); err != nil {
 		return resources.Reply{}, nil, harness.ErrToolArguments
 	}
-	value, err := a.Business.QueryView(ctx, space, task.actor, input)
+	value, err := a.Business.QueryRunView(ctx, space, task.actor, ref.RunID, input)
 	switch {
 	case errors.Is(err, pgx.ErrNoRows):
 		return resources.Reply{}, nil, policy.ErrDenied
@@ -122,7 +122,7 @@ func (a Activities) recordBusinessProvenance(ctx context.Context, tx pgx.Tx, ref
      jsonb_build_object('excerpt',jsonb_build_object('turn',$2::integer,'position',$3::integer,
         'actor',(select display_name from members where id=r.actor))) else '{}'::jsonb end,
      nullif($10,'')::uuid from runs r join projects p on p.id=r.project_id join semantic_data_views v on v.id=$4
-	 where r.id=$1 and r.actor=$7 and business_view_readable(v.id,p.space_id,$7,$5,$6)
+	 where r.id=$1 and r.actor=$7 and business_view_for_run(v.id,p.space_id,$7,$5,$6,r.id)
 	 and ($10='' or business_obo_grant_usable(v.connector_id,$7,nullif($10,'')::uuid))
 	 on conflict do nothing`, ref.RunID, ref.Turn, ref.Position, provenance.View, provenance.ViewRevision, provenance.SourceRevision, data.actor, provenance.ActorOnly, provenance, provenance.OBOGrant)
 	if err == nil && tag.RowsAffected() != 1 {

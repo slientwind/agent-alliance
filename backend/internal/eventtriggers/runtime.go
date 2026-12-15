@@ -164,10 +164,14 @@ func queueEventNotices(ctx context.Context, tx pgx.Tx, batch, phase string) erro
 func (s Server) FinishReady(ctx context.Context) error {
 	return database.WithTx(ctx, s.DB, func(tx pgx.Tx) error {
 		rows, err := tx.Query(ctx, `with done as (
-		 select b.id,r.status,event_run_current(r.id) as usable from event_trigger_batches b join runs r on r.id=b.run_id
+		 select b.id,r.status,event_run_current(r.id) as usable,
+          not exists(select from pending_system_mutations m where m.run_id=r.id
+           and (m.status<>'succeeded' or m.approved_by is null or m.external_receipt_no is null)) as receipts from event_trigger_batches b join runs r on r.id=b.run_id
 		  where b.status='started' and r.status in ('completed','failed','cancelled')
+          and not exists(select from pending_system_mutations m where m.run_id=r.id
+           and m.status in ('pending','approved','executing','reconciling','unconfirmed'))
 		  order by b.last_at,b.id for update of b skip locked limit 25
-		 ) update event_trigger_batches b set status=case when not done.usable then 'revoked' when done.status='completed' then 'completed' else 'failed' end
+		 ) update event_trigger_batches b set status=case when not done.usable then 'revoked' when done.status='completed' and done.receipts then 'completed' else 'failed' end
 		  from done where b.id=done.id returning b.id,b.status`)
 		if err != nil {
 			return err

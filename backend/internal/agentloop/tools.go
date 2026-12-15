@@ -35,7 +35,7 @@ var registeredTools = []registeredTool{
 	{"create_docx", "按给定内容生成 Word 文档。", documentSchema, harness.FileGeneration, capability.Office},
 	{"create_xlsx", "按给定内容生成 Excel 文档。", chartDocumentSchema, harness.FileGeneration, capability.Office},
 	{"create_pptx", "按给定内容生成 PowerPoint 文档。", chartDocumentSchema, harness.FileGeneration, capability.Office},
-	{"aggregate_csv", "对已选表格按指定分组和金额字段执行确定性汇总。",
+	{"aggregate_csv", "一次汇总所有已选 CSV 并生成核对工作簿，不要按文件拆次。字段对应由系统从用户原话读取，请使用箭头右侧的统一字段名。",
 		`{"type":"object","properties":{"group":{"type":"string"},"amount":{"type":"string"},"filterColumn":{"type":"string"},"filterValue":{"type":"string"}},"required":["group","amount"],"additionalProperties":false}`, harness.FileGeneration, capability.Office},
 }
 
@@ -94,7 +94,7 @@ type toolWork struct {
 	level                          harness.AutonomyLevel
 	sources                        []knowledge.InputSource
 	pictures                       []knowledge.Picture
-	team, actor                    string
+	team, actor, goal              string
 	brand                          *brandkit.Template
 	brandSpace                     string
 	document                       documentInput
@@ -259,6 +259,7 @@ func (a Activities) ExecuteTool(ctx context.Context, ref ToolRef) (ToolResult, e
 			return err
 		}
 		if task.name == "read_sources" || task.name == "aggregate_csv" {
+			task.goal = d.goal
 			_, task.sources, err = knowledge.RunInputs(ctx, tx, ref.RunID, 0, false)
 			if err != nil {
 				return err
@@ -336,6 +337,13 @@ func (a Activities) ExecuteTool(ctx context.Context, ref ToolRef) (ToolResult, e
 		if !d.authorized {
 			result.Done = true
 			return finishGeneralRun(ctx, tx, ref.RunID, d, "failed", "工具执行期间权限或选定资料已变化。")
+		}
+		if task.name == businessViewQuery && errors.Is(toolErr, policy.ErrDenied) {
+			if err := a.recordObservation(ctx, tx, ref, "rejected", "取数权限已变化。", "", ""); err != nil {
+				return err
+			}
+			result.Done = true
+			return finishGeneralRun(ctx, tx, ref.RunID, d, "failed", "业务视图授权已变化，请重新核对执行条件。")
 		}
 		if toolErr != nil {
 			return a.recordObservation(ctx, tx, ref, "rejected", "工具未完成。", "", "", recoverToolObservation(task.name, toolErr))
@@ -422,9 +430,13 @@ func invokeTrusted(ctx context.Context, task toolWork) (resources.Reply, error) 
 			(args.FilterValue != "" && strings.TrimSpace(args.FilterColumn) == "") {
 			return resources.Reply{}, harness.ErrToolArguments
 		}
+		sources, err := confirmedCSVColumns(task.goal, task.sources, args.Group, args.Amount, args.FilterColumn)
+		if err != nil {
+			return resources.Reply{}, err
+		}
 		model := resources.Model{Tool: &resources.Tool{Operation: "aggregate", Config: map[string]string{
 			"group": args.Group, "amount": args.Amount, "filterColumn": args.FilterColumn, "filterValue": args.FilterValue,
-		}}, Sources: task.sources}
+		}}, Sources: sources}
 		return model.Generate(ctx, nil)
 	default:
 		return resources.Reply{}, harness.ErrToolArguments

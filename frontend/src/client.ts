@@ -452,6 +452,8 @@ export type RuleBranchStep = {
 };
 
 export type Project = Summary & {
+  borrowedViews?: { name: string; expiresAt: string }[];
+  loanUnavailable?: boolean;
   canReviewContent?: boolean;
   collaboration?: boolean;
   handledSteps?: {anchor:string; actor:string; at:string; reason:string}[];

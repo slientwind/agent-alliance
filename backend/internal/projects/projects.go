@@ -362,6 +362,12 @@ func (s Server) detail(w http.ResponseWriter, r *http.Request, u identity.Member
  from nodes n left join task_step_assignments a using(project_id,plan_version,ordinal)
  where (n.project_id,n.plan_version)=(p.id,p.plan_version) order by n.ordinal),
  'collaboration',p.collaboration,'team',p.team_id,'spaceId',p.space_id,'spaceKind',(select kind from spaces where id=p.space_id),'workflowTemplate',`+projectWorkflowTemplateSQL+`,
+ 'borrowedViews',array(select jsonb_build_object('name',l.view_name,'expiresAt',l.expires_at)
+ from eligible_business_view_loans l where l.project_id=p.id and l.member_id=$1 order by l.expires_at),
+ 'loanUnavailable',exists(select from business_view_loans l join semantic_data_views v on v.id=l.view_id
+ join business_obo_identities i on i.connector_id=v.connector_id and i.member_id=$1
+ where l.project_id=p.id and space_role(v.space_id,$1) in ('member','space_admin')
+ and not exists(select from eligible_business_view_loans e where e.project_id=p.id and e.view_id=l.view_id and e.member_id=$1)),
  'sharedAgents',array(select jsonb_build_object('id',g.agent_id,'name',v.name,'publishedName',v.name,'publishedOperation',agent_output_operation(v),'publishedLookup',v.resource_id is not null and agent_output_operation(v)='text' and not agent_uses_picture(v),'publishedVision',agent_uses_picture(v) and not agent_edits_picture(v),'publishedImageEdit',agent_edits_picture(v),'publishedOutline',coalesce(v.tool @> '{"operation":"pptx","contract":"pptx-outline-v1"}'::jsonb,false),'published',g.revision,'publishedReady',project_agent_admissible(p.id,g.agent_id,g.revision,$1)) from effective_project_agent_grants g join agent_revisions v on(v.agent_id,v.revision)=(g.agent_id,g.revision) where g.project_id=p.id and not project_agent_access(null,g.agent_id,g.revision,$1) order by v.name,g.agent_id),
  'adoption',(select jsonb_build_object('actor',member.display_name,'at',a.at) from answer_adoptions a join members member on member.id=a.actor where a.project_id=p.id),
  'distributionCases',`+distributionCasesSQL+`,'deliveries',array(select jsonb_build_object('id',d.id,'edition',d.edition,'time',d.created_at,'isPartial',d.partial,'distribution',distribution_state(d.id),'handoff',case when distribution_state(d.id) in('clear','reference') then d.handoff else '{}'::jsonb end) from deliveries d where d.project_id=p.id order by d.edition desc),
